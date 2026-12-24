@@ -69,4 +69,13 @@ Alatnya ada: `tools/boot_probe.c` dan `kit/Sources/phoneduo`.
 
 ## CPU kedua
 
-SMP_RESULT
+Dengan lebih dari satu CPU, kernel sempat selalu panic (`cpu 1 failed to boot for the first time`). Penyebabnya: SPTM
+memakai register SIMD pada CPU yang baru menyala sementara akses FP-nya masih tertutup. Setelah diperbaiki:
+
+| CPU | Memori | Lama | Hasil |
+|---|---|---|---|
+| 2 | 2 GB | 200 detik | Semua CPU menyala, `launchd` dan `driverkitd` berjalan, tidak ada panic |
+| 4 | 3 GB | 260 detik | Sama |
+
+Masing-masing baru sekali, dan layanan restore belum dipastikan muncul seperti pada satu CPU. Karena itu statusnya tetap
+experimental, dan iPhone virtual baru dibuat dengan satu CPU.

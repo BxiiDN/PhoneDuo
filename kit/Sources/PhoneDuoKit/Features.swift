@@ -26,7 +26,7 @@ public struct Feature: Identifiable, Equatable, Sendable {
     public static let all: [Feature] = [
         Feature("cpu", "Engine", "ARM64 CPU, JIT and MMU", .tested, "Automated tests on Linux arm64, native and under qemu. Runs Apple's iOS 26.1 restore system there."),
         Feature("gxf", "Engine", "Guarded execution (GXF, SPRR)", .tested, "Automated tests, and Apple's SPTM and TXM run on it. Partly inferred from how the SPTM behaves."),
-        Feature("smp", "Engine", "More than one CPU", .experimental, "Depends on timing: see docs/STATUS.md."),
+        Feature("smp", "Engine", "More than one CPU", .experimental, "iOS's kernel ran on 2 and on 4 CPUs without a panic, on Linux, once each. The restore service was only confirmed on one."),
         Feature("sep", "Engine", "Secure Enclave", .blocked, "Only a mailbox that answers iBoot's four boot-time requests. sepOS is encrypted for real hardware."),
         Feature("network", "Engine", "Network", .implemented, "The virtio network card and NAT of Henge. Not yet seen in use by iOS."),
         Feature("restore-boot", "Firmware", "Start iOS 26.1's restore system", .tested, "Apple's unmodified, signed firmware reached the kernel, launchd and the restore service, on Linux. Not yet on an iPhone."),

@@ -26,18 +26,8 @@ app's borrowed JIT mapping survives teardown, so the next boot reuses it
 without repeating the debugger handoff. Failed normal boots also release
 their partial machine and allow retry.
 
-The session view removes guest input controls, releases captured input, restores
-normal device sleep and shows a terminal message. `BootDisplay` keeps watching
-the VM state after GPU rendering begins, then removes the last rendered frame
-on both the device and an external display. The stopped card offers **Start
-Mac** and **Close**. A guest restart request automatically starts the next boot;
-closing the session and opening a Mac again also works in the same app process.
-Each successful boot increments a generation counter so the display discards
-the previous boot's frame and watches for the new GPU output.
-
-This applies to normal boots of installed guests. The installer has separate
-long-lived USB restore workers and retains its existing reopen-the-app
-restriction; this change does not release a board still owned by those workers.
+A thread that waits on the guest's USB port (the boot chain does) counts as a user of the machine: stopping tells it
+the machine is gone and waits for it to leave before anything is freed.
 
 ## Regression checks
 
@@ -59,15 +49,10 @@ are bounded, with cleanup to release threads even when the regression fails.
 
 `make test-vm-lifecycle` additionally needs the app's libslirp development
 dependencies. It links the production native bridge and engine, supplies a
-test JIT mapping, and uses a tiny synthetic ROM. It covers guest shutdown,
-restart, host stop, failed-boot recovery and concurrent UI reads. It needs no
-Apple ROM or guest disk.
+test JIT mapping, and starts a tiny program where iBSS would be. It covers guest
+shutdown, restart, host stop, pause, a waiting USB user, recovery from a failed
+start and concurrent UI reads. It needs no Apple firmware.
 
 `make build/test_pvg_lifecycle` builds a Metal lifecycle test for Apple Silicon.
 Run `build/test_pvg_lifecycle` to check that teardown drains pending GPU work
 before freeing the board. This test does not cover guest image rendering.
-
-## Validation
-
-Tested: On iPhone Duo running with iOS 27.3 Beta 1, the guest now shuts down and
-restarts normally from inside macOS.
