@@ -1719,6 +1719,13 @@ static int translate_one(Emit *e, uint32_t insn, uint64_t pc) {
             else put_branch_exit(e, pc + 4, 0);
             return 1;
         }
+#ifdef __linux__
+        if (op2 == 7) { /* SB: not on every host the engine tests run on (qemu's Neoverse V1); this is what it stands for */
+            put(e, 0xd5033f9fu); /* dsb sy */
+            put(e, 0xd5033fdfu); /* isb */
+            return 0;
+        }
+#endif
         put(e, insn); /* DSB, DMB, SB */
         return 0;
     }

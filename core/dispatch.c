@@ -10,6 +10,7 @@
 #include <unistd.h>
 
 #include "exception.h"
+#include "gxf.h"
 #include "memop.h"
 #include "mmu.h"
 #include "sysreg.h"
@@ -408,6 +409,8 @@ static uint32_t helper(HvCpu *cpu, const HvHelperInfo *info_in) {
     case HV_OP_WFE:
         return wfe(cpu);
     case HV_OP_UNDEF:
+        if ((HV_IS_GENTER(info->insn) || HV_IS_GEXIT(info->insn)) && hv_gxf_insn(cpu, info->insn, info->pc)) return 1;
+        /* fall through */
     default:
         hv_raise_undef(cpu, info->pc);
         return 1;

@@ -8,6 +8,7 @@
 #include "machine.h"
 #include "dispatch.h"
 #include "mmu.h"
+#include "gxf.h"
 
 /* Only EL0 and EL1 exist for the guest; HengeVM plays EL2 (PSCI over HVC, as
    QEMU's vmapple machine sets up) and there is no EL3. */
@@ -55,11 +56,28 @@ void hv_take_exception(HvCpu *cpu, int type, uint32_t esr, uint64_t far, int set
     if (cpu->m->trace || cpu->m->log >= 2)
         fprintf(stderr, "exception type %d esr %08x far %llx from pc %llx el%u\n", type, esr, (unsigned long long)far,
                 (unsigned long long)ret, cpu->el);
+    if (cpu->m->gxf && cpu->m->log >= 2) {
+        fprintf(stderr, "  gl%u sprr %llx pperm %llx uperm %llx sp %llx lr %llx", cpu->gl, (unsigned long long)cpu->apl6[HV_SPRR_CONFIG], (unsigned long long)cpu->apl6[HV_SPRR_PPERM],
+                (unsigned long long)cpu->apl6[HV_SPRR_UPERM], (unsigned long long)cpu->sp, (unsigned long long)cpu->x[30]);
+        HvWalk w = {0};
+        if (set_far) hv_mmu_walk(cpu, far, HV_ACC_READ, (int)cpu->el, &w);
+        fprintf(stderr, " desc %llx\n", (unsigned long long)w.desc);
+    }
     uint64_t offset = cpu->el == 0 ? 0x400 : cpu->spsel ? 0x200 : 0x000;
-    cpu->spsr_el1 = spsr;
-    cpu->elr_el1 = ret;
-    if (type == HV_EXC_SYNC || type == HV_EXC_SERROR) cpu->esr_el1 = esr;
-    if (set_far) cpu->far_el1 = far;
+    uint64_t vbar = cpu->vbar_el1;
+    if (cpu->gl) { /* a guarded level's exceptions go to GL1, which has its own registers */
+        cpu->apl6[HV_SPSR_GL1] = spsr;
+        cpu->apl6[HV_ASPSR_GL1] = 1;
+        cpu->apl6[HV_ELR_GL1] = ret;
+        if (type == HV_EXC_SYNC || type == HV_EXC_SERROR) cpu->apl6[HV_ESR_GL1] = esr;
+        if (set_far) cpu->apl6[HV_FAR_GL1] = far;
+        vbar = cpu->apl6[HV_VBAR_GL1];
+    } else {
+        cpu->spsr_el1 = spsr;
+        cpu->elr_el1 = ret;
+        if (type == HV_EXC_SYNC || type == HV_EXC_SERROR) cpu->esr_el1 = esr;
+        if (set_far) cpu->far_el1 = far;
+    }
     hv_sp_switch(cpu, 1, 1);
     cpu->daif = HV_PSTATE_DAIF;
     uint64_t extra = cpu->pstate_extra;
@@ -68,7 +86,7 @@ void hv_take_exception(HvCpu *cpu, int type, uint32_t esr, uint64_t far, int set
     if ((cpu->sctlr_el1 >> 44) & 1) extra |= 1ull << 12;      /* SSBS from DSSBS */
     set_extra(cpu, extra);
     cpu->excl_addr = ~0ull;
-    cpu->pc = (cpu->vbar_el1 & ~0x7ffull) + offset + (uint64_t)type * 0x80;
+    cpu->pc = (vbar & ~0x7ffull) + offset + (uint64_t)type * 0x80;
     cpu->exit_reason = HV_EXIT_EXCEPTION;
 }
 
@@ -117,8 +135,13 @@ void hv_eret(HvCpu *cpu) {
         st->elchg[k].from = cpu->pc, st->elchg[k].to = cpu->elr_el1, st->elchg[k].spsr = cpu->spsr_el1;
         st->elchg[k].kind = 9, st->elchg[k].el = cpu->el;
     }
-    cpu->pc = cpu->elr_el1;
-    hv_pstate_set(cpu, cpu->spsr_el1);
+    if (cpu->gl) { /* from GL1 to GL1 or GL0; only GEXIT leaves the guarded levels */
+        cpu->pc = cpu->apl6[HV_ELR_GL1];
+        hv_pstate_set(cpu, cpu->apl6[HV_SPSR_GL1]);
+    } else {
+        cpu->pc = cpu->elr_el1;
+        hv_pstate_set(cpu, cpu->spsr_el1);
+    }
     cpu->excl_addr = ~0ull;
 }
 

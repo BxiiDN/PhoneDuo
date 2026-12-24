@@ -171,6 +171,12 @@ typedef struct HvCpu {
     _Atomic int halted;      /* HvHaltReason; published across CPU and UI threads */
     int off;                 /* PSCI: powered off (a secondary not started yet, or CPU_OFF) until CPU_ON */
     int parked_off;          /* off, and its thread is waiting (so CPU_ON may reset it) */
+
+    /* Guarded execution (gxf.h), for iPhone boards: at a guarded level or not, the SP_EL1 or SP_GL1 not in use,
+       and Apple's registers S3_6_C15_Cm_op2 and S3_4_C15_Cm_op2 by Cm << 3 | op2. */
+    uint32_t gl;
+    uint64_t sp_other;
+    uint64_t apl6[128], apl4[128];
 } HvCpu;
 
 #define HV_CPU_X(n)        ((n) * 8)

@@ -1,7 +1,7 @@
 /* boot_probe: run real firmware code on the engine and say how far it got.
  *
  *   boot_probe --load FILE@ADDR [--load FILE@ADDR ...] --entry ADDR [--sp ADDR] [--rom FILE] [--disk F --aux F]
- *              [--seconds N] [--ram MB] [--ecid N] [--board-id N] [--installer] [--usb-socket PATH] [--log N]
+ *              [--seconds N] [--ram MB] [--ecid N] [--board-id N] [--installer] [--usb-socket PATH] [--save DIR | --resume DIR] [--dump-ram FILE] [--log N]
  *
  * Images are raw (what `phoneduo-fw extract` writes) and go into guest memory unchanged; nothing is patched. With
  * --rom the machine starts in that boot ROM as usual, otherwise CPU 0 starts at --entry as if a boot ROM had just
@@ -9,7 +9,9 @@
  * --usb-socket offers the guest's USB device port to one client at a time (see usb_server).
  * The report at the end is what the guest did, not a verdict that anything booted. */
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
+#include <ucontext.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -57,6 +59,53 @@ static int load(const char *arg) {
     return 0;
 }
 
+/* --save DIR: when the guest first touches Apple's SPRR registers (iBoot has just handed over to the SPTM), write guest
+   memory and the CPU to DIR and stop. --resume DIR starts there again, so what comes after can be tried without an
+   upload each time. Devices start fresh, which holds at that point only: this is a debugging aid, not a saved machine. */
+static const char *save_dir, *resume_dir, *dump_path;
+static int write_ram(FILE *f) { /* pages of zeros become holes */
+    static const uint8_t zero[0x4000];
+    for (uint64_t o = 0; o < board.ram_size; o += sizeof zero)
+        if (memcmp(board.ram + o, zero, sizeof zero) ? fwrite(board.ram + o, sizeof zero, 1, f) != 1 : fseek(f, sizeof zero, SEEK_CUR) != 0) return -1;
+    return 0;
+}
+typedef struct { uint64_t x[31], sp, pc, nzcv, sp_el0, sp_el1, daif, pstate_extra, sctlr, tcr, ttbr0, ttbr1, mair, vbar, cpacr, tpidr, tpidr0, tpidrro, mpidr; uint32_t spsel, el; } SavedCpu;
+static int save_state(HvCpu *c, uint64_t pc) {
+    char path[1024];
+    SavedCpu s = {.sp = c->sp, .pc = pc, .nzcv = c->nzcv, .sp_el0 = c->sp_el0, .sp_el1 = c->sp_el1, .daif = c->daif, .pstate_extra = c->pstate_extra,
+                  .sctlr = c->sctlr_el1, .tcr = c->tcr_el1, .ttbr0 = c->ttbr0_el1, .ttbr1 = c->ttbr1_el1, .mair = c->mair_el1, .vbar = c->vbar_el1,
+                  .cpacr = c->cpacr_el1, .tpidr = c->tpidr_el1, .tpidr0 = c->tpidr_el0, .tpidrro = c->tpidrro_el0, .mpidr = c->mpidr, .spsel = c->spsel, .el = c->el};
+    memcpy(s.x, c->x, sizeof s.x);
+    snprintf(path, sizeof path, "%s/cpu", save_dir);
+    FILE *f = fopen(path, "wb");
+    int bad = !f || fwrite(&s, sizeof s, 1, f) != 1;
+    if (f) fclose(f);
+    snprintf(path, sizeof path, "%s/ram", save_dir);
+    f = fopen(path, "wb");
+    if (!f || write_ram(f) != 0 || fclose(f) != 0) bad = 1;
+    fprintf(stderr, "boot_probe: %s\n", bad ? "saving failed" : "saved at the hand-over to the SPTM");
+    hv_machine_halt(&m, HV_HALT_HOST);
+    return 1;
+}
+static int resume_state(HvCpu *c) {
+    char path[1024];
+    SavedCpu s;
+    snprintf(path, sizeof path, "%s/cpu", resume_dir);
+    FILE *f = fopen(path, "rb");
+    if (!f || fread(&s, sizeof s, 1, f) != 1) return -1;
+    fclose(f);
+    snprintf(path, sizeof path, "%s/ram", resume_dir);
+    if (!(f = fopen(path, "rb"))) return -1;
+    size_t n = fread(board.ram, 1, board.ram_size, f);
+    fclose(f);
+    if (!n) return -1;
+    memcpy(c->x, s.x, sizeof s.x);
+    c->sp = s.sp, c->pc = s.pc, c->nzcv = s.nzcv, c->sp_el0 = s.sp_el0, c->sp_el1 = s.sp_el1, c->daif = s.daif, c->pstate_extra = s.pstate_extra;
+    c->sctlr_el1 = s.sctlr, c->tcr_el1 = s.tcr, c->ttbr0_el1 = s.ttbr0, c->ttbr1_el1 = s.ttbr1, c->mair_el1 = s.mair, c->vbar_el1 = s.vbar;
+    c->cpacr_el1 = s.cpacr, c->tpidr_el1 = s.tpidr, c->tpidr_el0 = s.tpidr0, c->tpidrro_el0 = s.tpidrro, c->mpidr = s.mpidr, c->spsel = s.spsel, c->el = s.el;
+    return 0;
+}
+
 /* The guest's USB device port for a script: each request is {u8 kind, u8 a, u8 b, u16 value, u16 index, u32 length} and,
    when sending, the data; each answer is {i32 result} and, when receiving, that many bytes. kind 0: control transfer
    (a = bmRequestType, b = bRequest); 1: bulk (a = endpoint); 2: wait until the guest is on the bus; 3: bus reset. */
@@ -95,6 +144,23 @@ static void *usb_server(void *unused) {
     }
 }
 
+/* A crash in translated code: the host instruction, what is around it, and where the guest was. */
+static void on_crash(int sig, siginfo_t *info, void *ctx) {
+    uint64_t pc = 0, rx = (uint64_t)(uintptr_t)m.jit.base;
+#ifdef __linux__
+    pc = ((ucontext_t *)ctx)->uc_mcontext.pc;
+#else
+    pc = ((ucontext_t *)ctx)->uc_mcontext->__ss.__pc;
+#endif
+    fprintf(stderr, "boot_probe: signal %d at host %llx (jit %+lld), address %p, guest pc %llx el%u gl%u\n", sig, (unsigned long long)pc,
+            (long long)(pc - rx), info->si_addr, (unsigned long long)cpus[0].pc, cpus[0].el, cpus[0].gl);
+    if (pc >= rx + 64 && pc < rx + (uint64_t)m.jit.capacity * 4)
+        for (int i = -16; i < 8; i++) fprintf(stderr, "%s%08x", i ? " " : " >", ((const uint32_t *)(uintptr_t)pc)[i]);
+    fprintf(stderr, "\n");
+    fflush(stderr);
+    _exit(3);
+}
+
 int main(int argc, char **argv) {
     const char *loads[16], *rom = NULL, *disk_path = NULL, *aux_path = NULL;
     int nloads = 0, installer = 0, log = 0;
@@ -113,11 +179,14 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--ecid")) ecid = strtoull(v, NULL, 0);
         else if (!strcmp(a, "--board-id")) board_id = strtoull(v, NULL, 0);
         else if (!strcmp(a, "--usb-socket")) usb_path = v, installer = 1;
+        else if (!strcmp(a, "--save")) save_dir = v;
+        else if (!strcmp(a, "--resume")) resume_dir = v;
+        else if (!strcmp(a, "--dump-ram")) dump_path = v;
         else if (!strcmp(a, "--log")) log = atoi(v);
         else return fprintf(stderr, "boot_probe: unknown option %s\n", a), 2;
         i++;
     }
-    if (!rom && !entry) return fprintf(stderr, "usage: boot_probe --load FILE@ADDR --entry ADDR | --rom FILE\n"), 2;
+    if (!rom && !entry && !resume_dir) return fprintf(stderr, "usage: boot_probe --load FILE@ADDR --entry ADDR | --rom FILE\n"), 2;
     static HvDisk disk = {.fd = -1, .wfd = -1}, aux = {.fd = -1, .wfd = -1};
     if ((disk_path && hv_disk_open(&disk, disk_path, 0, 0)) || (aux_path && hv_disk_open(&aux, aux_path, 0, 0)))
         return perror("boot_probe: disk"), 1;
@@ -134,11 +203,19 @@ int main(int argc, char **argv) {
     hv_vmapple_reset_cpu(&board);
     if (entry) cpus[0].pc = entry;
     if (sp) cpus[0].sp = sp;
+    if (resume_dir && resume_state(&cpus[0]) != 0) return fprintf(stderr, "boot_probe: cannot resume from %s\n", resume_dir), 1;
+    if (save_dir) m.gxf_first = save_state;
 
     pthread_t w, u;
     if (usb_path && board.vusb) pthread_create(&u, NULL, usb_server, NULL);
     else if (installer && board.vusb) hv_usb_probe_start(board.vusb); /* read the descriptors, as a restoring host would first */
     pthread_create(&w, NULL, watchdog, NULL);
+    static uint8_t crash_stack[1 << 16]; /* translated code runs with SP set to the guest's */
+    stack_t ss = {.ss_sp = crash_stack, .ss_size = sizeof crash_stack};
+    sigaltstack(&ss, NULL);
+    struct sigaction crash = {.sa_flags = SA_SIGINFO | SA_ONSTACK};
+    crash.sa_sigaction = on_crash;
+    sigaction(SIGILL, &crash, NULL), sigaction(SIGSEGV, &crash, NULL), sigaction(SIGBUS, &crash, NULL);
     int r = hv_run(&cpus[0]);
     finished = 1;
     pthread_join(w, NULL);
@@ -149,6 +226,10 @@ int main(int argc, char **argv) {
     fprintf(stderr, "  sctlr %llx vbar %llx esr %llx elr %llx far %llx\n", (unsigned long long)c->sctlr_el1, (unsigned long long)c->vbar_el1,
             (unsigned long long)c->esr_el1, (unsigned long long)c->elr_el1, (unsigned long long)c->far_el1);
     for (int i = 0; i < 30; i++) fprintf(stderr, "  x%-2d %016llx%s", i, (unsigned long long)c->x[i], i % 4 == 3 ? "\n" : "");
+    if (dump_path) { /* all of guest memory, for a look with other tools */
+        FILE *f = fopen(dump_path, "wb");
+        if (!f || write_ram(f) != 0 || fclose(f) != 0) perror(dump_path);
+    }
     if (board.vphone) fprintf(stderr, "\n  messages no Secure Enclave answered: %llu", (unsigned long long)hv_vphone_sep_unanswered(board.vphone));
     fprintf(stderr, "\n");
     return 0;

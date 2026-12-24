@@ -312,6 +312,7 @@ int hv_vmapple_create(HvVmapple *b, HvMachine *m, HvCpu *cpu, uint64_t ram_size,
     if (cfg->board_id == VPHONE_BOARD_VRESEARCH101 || cfg->board_id == VPHONE_BOARD_VPHONE600) {
         b->vphone = hv_vphone_create(m);
         if (!b->vphone) return -1;
+        m->gxf = 1;
     }
     b->pcie = hv_pcie_create(m, b->gic, VMAPPLE_PCIE_ECAM, 0x10000000, VMAPPLE_PCIE_MMIO, 0x1fff0000,
                              32 + VMAPPLE_IRQ_PCIE);

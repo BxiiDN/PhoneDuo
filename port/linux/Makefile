@@ -24,7 +24,7 @@ DEV := $(patsubst $(R)/devices/%.c,$(B)/%.o,$(filter-out %/metallib.c,$(wildcard
 SHIM := $(B)/shims.o $(patsubst %,$(B)/mbed_%.o,aes aesce platform platform_util constant_time)
 ENGINE := $(CORE) $(HOST) $(SHIM)
 
-PLAIN := classify jit_region operands mmu shutdown dt_fixup platform serial legacy_vmm pvg_hash vphone
+PLAIN := classify jit_region operands mmu shutdown dt_fixup platform serial legacy_vmm pvg_hash vphone gxf
 BLOCK := jit mem exc devices
 TESTS := $(addprefix test_,$(PLAIN) $(BLOCK))
 

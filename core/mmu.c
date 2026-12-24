@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "exception.h"
+#include "gxf.h"
 #include "machine.h"
 
 /* VMSAv8-64 stage 1 translation for the EL1&0 regime, 4 KB, 16 KB and 64 KB
@@ -108,6 +109,7 @@ void hv_mmu_walk(HvCpu *cpu, uint64_t va, HvAccess acc, int el, HvWalk *out) {
         }
         uint64_t size = 1ull << shift;
         out->block_size = size;
+        out->desc = desc;
         out->pa = (desc & OA_MASK & ~(size - 1)) | (va & (size - 1));
         out->attr = (cpu->mair_el1 >> (((desc >> 2) & 7) * 8)) & 0xff;
         if (!(desc & (1u << 10))) {
@@ -130,7 +132,10 @@ void hv_mmu_walk(HvCpu *cpu, uint64_t va, HvAccess acc, int el, HvWalk *out) {
             /* EL1 never executes what EL0 can write. */
             out->x = !pxn && !(el0_access && !read_only);
         }
-        if ((sctlr >> 19) & 1 && !read_only && (el == 0 ? el0_access : 1)) out->x = 0; /* WXN */
+        if (hv_sprr_on(cpu)) { /* the four bits only name a permission; PAN and the table bits do not take part */
+            int p = hv_sprr_perms(cpu, el, ap, (int)(desc >> 53) & 1, (int)(desc >> 54) & 1, (int)cpu->gl);
+            out->r = p & HV_SPRR_R, out->w = (p & HV_SPRR_W) != 0, out->x = (p & HV_SPRR_X) != 0;
+        } else if ((sctlr >> 19) & 1 && !read_only && (el == 0 ? el0_access : 1)) out->x = 0; /* WXN */
         int ok = acc == HV_ACC_READ ? out->r : acc == HV_ACC_WRITE ? out->w : out->x;
         if (!ok) out->fsc = HV_FSC_PERMISSION(level);
         return;

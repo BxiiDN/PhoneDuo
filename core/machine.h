@@ -301,6 +301,8 @@ typedef struct HvMachine {
        count (days of uptime) macOS 12 took the user as idle for that long and put itself to sleep while
        still starting up: its window server never drew. */
     uint64_t cntvoff;
+    int gxf;             /* the guest has guarded execution and SPRR (gxf.h): iPhone boards only */
+    int (*gxf_first)(HvCpu *cpu, uint64_t pc); /* tools: called once, before the guest's first SPRR_CONFIG write; nonzero: do not do it */
 } HvMachine;
 
 static inline uint32_t hv_block_hash(uint64_t va, uint64_t pa, uint32_t flags) {

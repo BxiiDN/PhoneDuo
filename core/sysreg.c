@@ -8,6 +8,7 @@
 #include "machine.h"
 #include "memop.h"
 #include "mmu.h"
+#include "gxf.h"
 #include <stdlib.h>
 
 /* System registers are named by op0:op1:CRn:CRm:op2, which is bits 20..5 of MRS/MSR. */
@@ -66,6 +67,9 @@ static int el0_allowed(HvCpu *cpu, uint32_t reg, int write) {
     default: return 0;
     }
 }
+
+/* Programs with a JIT flip its pages between writable and executable through SPRR_UPERM (S3_6_C15_C1_5). */
+static int el0_sprr(HvCpu *cpu, uint32_t reg) { return cpu->m->gxf && reg == R(3, 6, 15, 1, 5); }
 
 /* Returns 0 and sets *v, or -1 if the register does not exist. */
 static int read_reg(HvCpu *cpu, uint32_t reg, uint64_t *v) {
@@ -155,6 +159,8 @@ static int read_reg(HvCpu *cpu, uint32_t reg, uint64_t *v) {
         *v = 0;
         return 0;
     }
+    if (m->gxf && (reg >> 14) == 3 && ((reg >> 7) & 15) == 15 && (((reg >> 11) & 7) == 6 || ((reg >> 11) & 7) == 4))
+        return hv_gxf_read(cpu, (int)(reg >> 11) & 7, reg & 0x7f, v);
     /* Apple implementation-defined registers (op0 3, CRn 15). The vmapple
        kernel reads error-status registers there (S3_6_C15_C0_0, S3_3_C15_C8_0..)
        when it reports a machine error; zero means no error recorded. */
@@ -266,6 +272,10 @@ other:
     }
     /* Debug and PMU registers: ignored. */
     if ((reg >> 14) == 2 || (((reg >> 7) & 15) == 9 && (reg >> 14) == 3)) return 0;
+    if (m->gxf && (reg >> 14) == 3 && ((reg >> 7) & 15) == 15 && (((reg >> 11) & 7) == 6 || ((reg >> 11) & 7) == 4))
+        return hv_gxf_write(cpu, (int)(reg >> 11) & 7, reg & 0x7f, v);
+    /* At GL1 the SPTM leaves HPFAR_EL2 and AFSR1_EL2 for a panic log; there is no EL2 to read them. */
+    if (cpu->gl && (reg == R(3, 4, 6, 0, 4) || reg == R(3, 4, 5, 1, 1))) return 0;
     /* Apple implementation-defined registers (op0 3, CRn 15): ignored, see read_reg. */
     if ((reg >> 14) == 3 && ((reg >> 7) & 15) == 15) {
         if (m->log) fprintf(stderr, "hengevm: write to implementation-defined S3_%u_C15_C%u_%u ignored\n", (reg >> 11) & 7,
@@ -284,7 +294,7 @@ static int is_pauth_key(uint32_t reg) {
 int hv_sysreg_mrs(HvCpu *cpu, uint32_t insn, uint64_t pc) {
     uint32_t reg = (insn >> 5) & 0xffff;
     int rt = insn & 0x1f;
-    if (cpu->el == 0 && !el0_allowed(cpu, reg, 0)) return undefined(cpu, pc);
+    if (cpu->el == 0 && !el0_allowed(cpu, reg, 0) && !el0_sprr(cpu, reg)) return undefined(cpu, pc);
     uint64_t v;
     if (is_pauth_key(reg)) v = 0;
     else if (read_reg(cpu, reg, &v) != 0) return undefined(cpu, pc);
@@ -333,7 +343,12 @@ int hv_sysreg_msr(HvCpu *cpu, uint32_t insn, uint64_t pc) {
         fprintf(stderr, "msr S%u_%u_C%u_C%u_%u = %llx pc %llx el%u\n", reg >> 14, (reg >> 11) & 7, (reg >> 7) & 15,
                 (reg >> 3) & 15, reg & 7, (unsigned long long)(rt == 31 ? 0 : cpu->x[rt]), (unsigned long long)pc,
                 cpu->el);
-    if (cpu->el == 0 && !el0_allowed(cpu, reg, 1)) return undefined(cpu, pc);
+    if (cpu->el == 0 && !el0_allowed(cpu, reg, 1) && !el0_sprr(cpu, reg)) return undefined(cpu, pc);
+    if (cpu->m->gxf_first && reg == R(3, 6, 15, 1, 0)) {
+        int (*first)(HvCpu *, uint64_t) = cpu->m->gxf_first;
+        cpu->m->gxf_first = NULL;
+        if (first(cpu, pc)) return 0;
+    }
     if (write_reg(cpu, reg, rt == 31 ? 0 : cpu->x[rt]) != 0) return undefined(cpu, pc);
     irq_check(cpu);
     return 0;
