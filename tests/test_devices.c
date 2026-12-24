@@ -9,6 +9,7 @@
 #include "vmapple.h"
 #include "fb.h"
 #include "aic.h"
+#include "adt.h"
 
 DECLARE_PROGRAM(p_timer_irq);
 DECLARE_PROGRAM(p_uart);
@@ -663,6 +664,47 @@ static void test_fb(void) {
     check("fb unconfigured read fails", (uint64_t)hv_fb_read_bgra(&z, out, 16), (uint64_t)-1);
 }
 
+/* The self-generated Apple device tree: build a small tree describing our own virtual
+   devices, encode it, and read properties back from the flattened blob. */
+static void test_adt(void) {
+    HvAdtNode *root = hv_adt_node();
+    check("adt root", root != NULL, 1);
+    if (!root) return;
+    hv_adt_name(root, "device-tree");
+    HvAdtNode *aic = hv_adt_node();
+    hv_adt_name(aic, "aic");
+    hv_adt_reg(aic, 0x20000000ull, 0x8000ull);
+    hv_adt_prop(aic, "interrupt-controller", "", 0);
+    hv_adt_child(root, aic);
+    HvAdtNode *fb = hv_adt_node();
+    hv_adt_name(fb, "framebuffer");
+    hv_adt_reg(fb, 0x20010000ull, 0x1000ull);
+    uint32_t wh[2] = {640, 480};
+    hv_adt_prop(fb, "dimensions", wh, sizeof wh);
+    hv_adt_child(root, fb);
+
+    size_t need = hv_adt_encode(root, NULL, 0);
+    check("adt size computed", need > 0 && need <= 512, 1);
+    uint8_t blob[512];
+    size_t wrote = hv_adt_encode(root, blob, sizeof blob);
+    check("adt encode matches size", (uint64_t)wrote, (uint64_t)need);
+
+    const uint8_t *v; uint32_t vl;
+    check("adt find aic/reg", (uint64_t)hv_adt_find_prop(blob, wrote, "aic", "reg", &v, &vl), 0);
+    check("adt reg length", vl, 16);
+    uint64_t addr, sz;
+    memcpy(&addr, v, 8); memcpy(&sz, v + 8, 8);
+    check("adt aic reg addr", addr, 0x20000000ull);
+    check("adt aic reg size", sz, 0x8000ull);
+    check("adt find fb/name", (uint64_t)hv_adt_find_prop(blob, wrote, "framebuffer", "name", &v, &vl), 0);
+    check("adt fb name value", (uint64_t)strcmp((const char *)v, "framebuffer"), 0);
+    check("adt find fb/dimensions", (uint64_t)hv_adt_find_prop(blob, wrote, "framebuffer", "dimensions", &v, &vl), 0);
+    check("adt dimensions length", vl, 8);
+    check("adt missing node", (uint64_t)hv_adt_find_prop(blob, wrote, "nope", "reg", &v, &vl), (uint64_t)-1);
+    check("adt missing prop", (uint64_t)hv_adt_find_prop(blob, wrote, "aic", "nope", &v, &vl), (uint64_t)-1);
+    hv_adt_free(root);
+}
+
 /* The Apple Interrupt Controller (AIC v1): the first component of a t8030-class
    machine. All interrupts reset masked; AIC_EVENT returns the lowest pending unmasked
    interrupt; masking hides it; the CPU IRQ line follows. */
@@ -795,6 +837,7 @@ int main(void) {
     test_virtio_balloon();
     test_virtio_touch();
     test_fb();
+    test_adt();
     test_aic();
     test_fbdev();
     test_aes();
