@@ -546,6 +546,58 @@ static void test_guest_programs(void) {
     }
 }
 
+/* The virtual touchscreen: it must look like a direct multitouch digitizer (so a
+   phone UI's input layer accepts it), and a finger press must reach the guest as a
+   complete protocol-B event group. */
+static uint16_t ev_type(uint64_t buf, int i) { uint16_t v; hv_phys_read(&m, buf + 16u * i, &v, 2); return v; }
+static uint16_t ev_code(uint64_t buf, int i) { uint16_t v; hv_phys_read(&m, buf + 16u * i + 2, &v, 2); return v; }
+static uint32_t ev_val(uint64_t buf, int i) { uint32_t v; hv_phys_read(&m, buf + 16u * i + 4, &v, 4); return v; }
+
+static void test_virtio_touch(void) {
+    HvVirtioInput *touch = hv_virtio_input_create(&m, board.pcie, HV_VINPUT_TOUCH);
+    int slot = (int)find_slot(0x1af4, 0x1052, 2); /* the keyboard and mouse are the first two */
+    check("virtio touchscreen enumerated", slot >= 0 && slot < 32, 1);
+    if (slot < 0 || slot >= 32) return;
+    uint64_t bar = VMAPPLE_PCIE_MMIO + 0x400000;
+    uint64_t ring = setup_virtio(slot, bar, VMAPPLE_MEM + 0x2800000);
+    uint64_t dev = bar + 0x2000;
+    /* It is a direct touchscreen (not a pointer). */
+    wr8(dev + 0, 0x10); wr8(dev + 1, 0); /* PROP_BITS */
+    check("PROP size 1", rd8(dev + 2), 1);
+    check("INPUT_PROP_DIRECT set", rd8(dev + 8) & (1u << 1), 1u << 1);
+    /* Absolute multitouch (protocol B) axes. */
+    wr8(dev + 0, 0x11); wr8(dev + 1, HV_EV_ABS); /* EV_BITS / EV_ABS */
+    check("ABS_MT_POSITION_X advertised", (rd8(dev + 8 + HV_ABS_MT_POSITION_X / 8) >> (HV_ABS_MT_POSITION_X % 8)) & 1, 1);
+    check("ABS_MT_POSITION_Y advertised", (rd8(dev + 8 + HV_ABS_MT_POSITION_Y / 8) >> (HV_ABS_MT_POSITION_Y % 8)) & 1, 1);
+    check("ABS_MT_TRACKING_ID advertised", (rd8(dev + 8 + HV_ABS_MT_TRACKING_ID / 8) >> (HV_ABS_MT_TRACKING_ID % 8)) & 1, 1);
+    wr8(dev + 0, 0x11); wr8(dev + 1, HV_EV_KEY);
+    check("BTN_TOUCH advertised", (rd8(dev + 8 + HV_BTN_TOUCH / 8) >> (HV_BTN_TOUCH % 8)) & 1, 1);
+    /* The axis range the guest scales touches by. */
+    wr8(dev + 0, 0x12); wr8(dev + 1, HV_ABS_MT_POSITION_X); /* ABS_INFO */
+    check("absinfo size 20", rd8(dev + 2), 20);
+    check("absinfo X maximum", rd32(dev + 8 + 4), HV_TOUCH_MAX);
+    /* One finger down at (1000, 2000) reaches the guest as eight events ending in SYN. */
+    uint64_t buf = VMAPPLE_MEM + 0x3000000;
+    for (int i = 0; i < 8; i++) { put_desc(ring, i, buf + (uint64_t)i * 16, 8, 2, 0); offer(ring, (uint16_t)i); }
+    hv_virtio_input_touch(touch, 0, 1000, 2000, 1);
+    hv_virtio_input_poll(touch);
+    check("eight touch events delivered", used_idx(ring), 8);
+    check("ev0 is EV_ABS ABS_MT_SLOT", ev_type(buf, 0) << 16 | ev_code(buf, 0), HV_EV_ABS << 16 | HV_ABS_MT_SLOT);
+    check("ev1 tracking id = slot 0", ev_type(buf, 1) << 16 | ev_val(buf, 1), HV_EV_ABS << 16);
+    check("ev2 position X = 1000", ev_code(buf, 2) << 16 | ev_val(buf, 2), HV_ABS_MT_POSITION_X << 16 | 1000);
+    check("ev3 position Y = 2000", ev_code(buf, 3) << 16 | ev_val(buf, 3), HV_ABS_MT_POSITION_Y << 16 | 2000);
+    check("ev4 BTN_TOUCH down", ev_type(buf, 4) << 16 | ev_code(buf, 4), HV_EV_KEY << 16 | HV_BTN_TOUCH);
+    check("ev4 BTN_TOUCH value 1", ev_val(buf, 4), 1);
+    check("last event is SYN", ev_type(buf, 7) | ev_code(buf, 7) | ev_val(buf, 7), 0);
+    /* Lifting the finger clears the tracking id and ends with SYN. */
+    for (int i = 0; i < 4; i++) { put_desc(ring, i, buf + (uint64_t)i * 16, 8, 2, 0); offer(ring, (uint16_t)i); }
+    hv_virtio_input_touch(touch, 0, 0, 0, 0);
+    hv_virtio_input_poll(touch);
+    check("lift delivers four events", used_idx(ring), 12);
+    check("lift tracking id = -1", ev_val(buf, 1), (uint32_t)-1);
+    check("lift BTN_TOUCH up", ev_type(buf, 2) << 16 | ev_val(buf, 2), (uint32_t)(HV_EV_KEY << 16));
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     if (hv_machine_init(&m, 4 << 20) != 0) return 1;
@@ -579,6 +631,7 @@ int main(void) {
     test_virtio_blk(&aux);
     test_virtio_net();
     test_virtio_balloon();
+    test_virtio_touch();
     test_aes();
     /* MSI frame: valid type register, doorbell pends the INTID */
     check("msi type valid", rd32(VMAPPLE_GIC_MSI + 8) >> 31, 1);

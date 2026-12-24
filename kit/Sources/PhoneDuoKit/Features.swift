@@ -41,7 +41,7 @@ public struct Feature: Identifiable, Equatable, Sendable {
         Feature("storage", "App", "Virtual storage manager", .implemented, "Create, erase, grow and measure have automated tests. The screen has not run on an iPhone."),
         Feature("performance", "App", "Performance settings", .implemented, "Henge's engine settings. Their effect on iOS as a guest is not measured."),
         Feature("gpu", "App", "GPU settings and Metal display", .experimental, "Henge's paravirtual GPU draws macOS. iOS has not been seen to draw on it: the screen stays black."),
-        Feature("touch", "App", "Touch and keyboard input to iOS", .notImplemented, "The kernel finds Henge's USB keyboard and trackpad. iOS needs a touch screen, which is not there."),
+        Feature("touch", "App", "Touch and keyboard input", .experimental, "A virtual multitouch touchscreen (a direct protocol-B digitizer) now exists and is tested at the device level; no guest UI has been driven by it yet. Off unless HV_TOUCH is set. The kernel also finds Henge's USB keyboard and trackpad."),
         Feature("jit", "App", "JIT management", .implemented, "Taken from Henge, where it works on iPhones. Not yet run in this app."),
         Feature("logs", "App", "System logs", .implemented, "The kernel log reader is tested, also on real guest memory. The screen has not run on an iPhone."),
     ]

@@ -17,6 +17,9 @@ The first version of iPhone Duo, forked from Henge.
 - The engine's tests run on Linux, and so does Apple's restore against the engine (`port/linux/build_restore.sh`). It stops at
   the Secure Enclave.
 - The vendored restore tools check TLS certificates, which upstream turns off.
+- Engine: a virtual multitouch touchscreen (virtio-input, a direct protocol-B digitizer), tested at the device level;
+  off unless HV_TOUCH is set. See docs/ARCHITECTURE.md for the re-audit and the two architectures weighed for an
+  interactive iOS-like environment.
 - Knows the iPhone it runs on: made for iPhone 13 to 18 and later, refuses those before iPhone 12, and offers 1.5 GB of
   memory, the default on iPhones with 4 GB.
 - Removed: macOS as a guest, running Mac apps, sharing, snapshots, external displays, and everything for iPad.

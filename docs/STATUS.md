@@ -49,7 +49,7 @@ di Mac ("Engine on a Mac") belum pernah jalan: per 24 Desember 2026 GitHub kekur
 | `storage` | Virtual Storage Manager | implemented | Buat, hapus isi, perbesar, dan ukur punya test otomatis. |
 | `performance` | Performance Settings | implemented | Pengaturan engine dari Henge. Pengaruhnya pada iOS sebagai guest belum diukur. |
 | `gpu` | GPU Settings dan layar Metal | experimental | GPU paravirtual Henge menggambar macOS. iOS belum terlihat menggambar di atasnya: layarnya hitam. |
-| `touch` | Sentuhan dan keyboard ke iOS | not implemented | Kernel menemukan keyboard dan trackpad USB Henge, tetapi iOS butuh layar sentuh, dan itu belum ada. |
+| `touch` | Sentuhan dan keyboard | experimental | Touchscreen multitouch virtual (digitizer langsung, protokol B) kini ada dan diuji di tingkat perangkat; belum ada UI guest yang memakainya. Mati kecuali `HV_TOUCH` diset. Kernel juga menemukan keyboard dan trackpad USB Henge. Lihat [ARCHITECTURE.md](ARCHITECTURE.md). |
 | `jit` | JIT Management | implemented | Diambil dari Henge, tempat ia sudah bekerja di iPhone. Belum dijalankan di aplikasi ini. |
 | `logs` | System Logs | implemented | Pembaca log kernel diuji, juga pada memori guest nyata. |
 

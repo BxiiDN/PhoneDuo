@@ -69,7 +69,7 @@ typedef struct HvVmapple {
     HvVirtioNet *net;
     HvVirtioSnd *snd;
     HvVirtioBalloon *balloon; /* HV_BALLOON=MB (the first target; 0 = none yet) adds it; off by default until tried on a phone */
-    HvVirtioInput *keyboard, *mouse;
+    HvVirtioInput *keyboard, *mouse, *touch; /* touch: a virtual touchscreen, added when HV_TOUCH is set */
     HvXhci *usb;             /* USB controller with the keyboard macOS actually uses */
     HvVirtioUsb *vusb;       /* the USB device port an installer talks to (installer boots only) */
     uint8_t *cfg, *rom, *ram;
