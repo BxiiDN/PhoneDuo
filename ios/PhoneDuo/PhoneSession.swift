@@ -184,7 +184,7 @@ final class PhoneSession: ObservableObject {
 
     func pause() {
         guard power == .running else { return }
-        Task {
+        pausing = Task {
             let ok = await Task.detached { henge_vm_pause() == 0 }.value
             if ok, power == .running { power = .paused }
         }
@@ -192,14 +192,19 @@ final class PhoneSession: ObservableObject {
 
     /// iOS stops an app it can't see, and refuses it the GPU: pause first, and go on when it is back.
     private var pausedByLeaving = false
+    private var pausing: Task<Void, Never>?
     func appLeft() {
         guard power == .running, step.isEmpty else { return }
         pausedByLeaving = true
         pause()
     }
     func appReturned() {
-        if pausedByLeaving { resume() }
+        guard pausedByLeaving else { return }
         pausedByLeaving = false
+        Task {
+            await pausing?.value // back before the pause was done
+            resume()
+        }
     }
 
     func resume() {

@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "dispatch.h"
+#include "dns_proxy.h"
 #include "henge-ios-jit.h"
 #include "klog.h"
 #include "net_slirp.h"
