@@ -19,15 +19,15 @@ not been run on a physical iPhone.*
   ditandatangani Apple, berjalan dari iBSS sampai kernel, `launchd`, dan layanan restore. Diuji di Linux.
 - **Sudah**: memeriksa IPSW mana pun dan menjelaskan bisa atau tidaknya dijalankan.
 - **Belum**: Home Screen, pemasangan iOS ke disk, layar yang digambar iOS, sentuhan.
-- **Belum dikompilasi dan belum diuji**: aplikasinya, dengan Xcode dan di iPhone fisik.
+- **Belum diuji**: aplikasinya di iPhone fisik. Baru terbukti terkompilasi dan terkemas.
 - **Tidak bisa**: firmware iPhone Duo asli (chip T8160) dan Secure Enclave.
 
 Status tiap fitur, lengkap dengan buktinya, ada di **[docs/STATUS.md](docs/STATUS.md)** dan di dalam aplikasi.
 
 ## Unduh
 
-File `PhoneDuo.ipa` dan `PhoneDuo.tipa` diterbitkan di **[Releases](https://github.com/BxiiDN/PhoneDuo/releases)**. Kalau
-halaman itu masih kosong, versi pertamanya belum terbit.
+File `PhoneDuo.ipa` dan `PhoneDuo.tipa` diterbitkan di **[Releases](https://github.com/BxiiDN/PhoneDuo/releases)**. Semuanya
+masih versi uji coba.
 
 | File | Untuk |
 |---|---|
