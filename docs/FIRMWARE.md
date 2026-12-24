@@ -86,6 +86,25 @@ menyalakan CPU tambahan dengan akses FP terbuka pada papan iPhone (`core/excepti
 - Mailbox SEP hanya menjawab ping, status, dan pembuatan nonce, dengan nonce dari generator acak host. Permintaan lain
   dicatat dan dibiarkan tanpa jawaban, supaya firmware tidak menerima keterangan yang salah.
 
+## Mengapa belum ada Home Screen
+
+Dua fakta dari berkas resmi Apple, dan keduanya harus berubah supaya Home Screen muncul:
+
+1. **Sistem yang ditandatangani untuk papan virtual tidak punya Home Screen.** Semua identitas `vresearch101ap` dan
+   `vphone600ap` di cloudOS 26.1 memakai satu image, `043-54698-127.dmg.aea`. Daftar berkasnya
+   (`Firmware/043-54698-127.dmg.aea.mtree`) tidak memuat SpringBoard, UIKit, maupun folder `/Applications`. Image itu
+   sistem server Private Cloud Compute, bukan iOS untuk pengguna.
+2. **iOS yang punya Home Screen tidak ditandatangani untuk papan virtual.** Tiket Apple mengunci hash volume sistem:
+
+   | Komponen, build 23B85 | iPhone17,3 | Papan virtual |
+   |---|---|---|
+   | `SystemVolume` | `d104eb727a578c1a…` | `ce4ca01eed2a4e2c…` |
+   | `StaticTrustCache` | `87e7d23ecd1c8cb0…` | `0d3361065b6a8482…` |
+   | `Ap,TrustedExecutionMonitor` | `959f67273039a118…` | sama |
+
+Jadi memasang iOS milik iPhone17,3 di papan virtual berarti menambal iBoot, TXM, dan kernel supaya pemeriksaan tanda
+tangan itu dilewati. Itu yang dilakukan proyek komunitas di Mac. Proyek ini tidak melakukannya.
+
 ## Keterbatasan
 
 - Yang berjalan hanya sistem restore: tidak ada SpringBoard, App Store, atau aplikasi.

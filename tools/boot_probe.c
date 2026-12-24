@@ -6,7 +6,7 @@
  * Images are raw (what `phoneduo-fw extract` writes) and go into guest memory unchanged; nothing is patched. With
  * --rom the machine starts in that boot ROM as usual, otherwise CPU 0 starts at --entry as if a boot ROM had just
  * jumped there. The guest's serial port goes to standard output, everything else to standard error.
- * --usb-socket offers the guest's USB device port to one client at a time (see usb_server).
+ * --usb-socket offers the guest's USB device port, one transfer at a time on each connection (see usb_client).
  * The report at the end is what the guest did, not a verdict that anything booted. */
 #include <pthread.h>
 #include <signal.h>
@@ -111,7 +111,11 @@ static int resume_state(HvCpu *c) {
 
 /* The guest's USB device port for a script: each request is {u8 kind, u8 a, u8 b, u16 value, u16 index, u32 length} and,
    when sending, the data; each answer is {i32 result} and, when receiving, that many bytes. kind 0: control transfer
-   (a = bmRequestType, b = bRequest); 1: bulk (a = endpoint); 2: wait until the guest is on the bus; 3: bus reset. */
+   (a = bmRequestType, b = bRequest); 1: bulk (a = endpoint); 2: wait until the guest is on the bus; 3: bus reset.
+   4 to 7 are the port's own messages, for the restore tools (port/linux/restore.c): 4 sends one (a = type, b = endpoint), 5 asks for
+   data (b = endpoint), 6 takes the next answer (b = endpoint, value = ms to wait), 7 asks if the guest is on the bus, 8 reads the
+   kernel's log. These answer
+   {i32 result, u32 type or session, u32 length} and the data. */
 static const char *usb_path;
 static int all(int fd, void *p, size_t n, int out) {
     for (uint8_t *b = p; n;) {
@@ -122,29 +126,53 @@ static int all(int fd, void *p, size_t n, int out) {
     return 0;
 }
 
+static void *usb_client(void *arg) {
+    int c = (int)(intptr_t)arg;
+    struct __attribute__((packed)) { uint8_t kind, a, b; uint16_t value, index; uint32_t len; } q;
+    while (all(c, &q, sizeof q, 0) == 0 && q.len <= 16u << 20) {
+        uint8_t *data = calloc(1, q.len + 1);
+        int in = q.kind < 2 && (q.a & 0x80);
+        if (!data || (!in && q.kind != 5 && q.len && all(c, data, q.len, 0) != 0)) { free(data); break; }
+        if (q.kind >= 4) {
+            HvVusbMsg got = {0};
+            uint32_t session = 0;
+            if (q.kind == 8 && (got.data = calloc(1, 1 << 20))) { /* the kernel's log so far, read while the guest runs */
+                HvKlog k = {.ram = board.ram, .ram_base = VMAPPLE_MEM, .ram_size = board.ram_size};
+                for (int i = 0; i < 16 && !hv_klog_read(&k, cpus[0].ttbr1_el1, cpus[0].tcr_el1, (char *)got.data, 1 << 20); i++) {}
+                got.len = (uint32_t)strlen((char *)got.data);
+            }
+            int32_t r = q.kind == 8 ? 1 : q.kind == 4 ? hv_vusb_send(board.vusb, q.a, q.b, data, q.len) : q.kind == 5 ? hv_vusb_send_in(board.vusb, q.b, q.len)
+                      : q.kind == 6 ? hv_vusb_recv(board.vusb, q.b, &got, q.value) : hv_vusb_online(board.vusb, &session);
+            uint32_t head[3] = {(uint32_t)r, q.kind == 7 ? session : (uint32_t)got.type, r > 0 ? got.len : 0};
+            int bad = all(c, head, sizeof head, 1) != 0 || (head[2] && all(c, got.data, head[2], 1) != 0);
+            free(got.data), free(data);
+            if (bad) break;
+            continue;
+        }
+        int32_t r = q.kind == 0 ? hv_usb_control(board.vusb, q.a, q.b, q.value, q.index, data, (uint16_t)q.len, 10000)
+                  : q.kind == 1 ? hv_usb_bulk(board.vusb, q.a, data, q.len, 10000)
+                  : q.kind == 2 ? (int32_t)hv_usb_wait_online(board.vusb, 60000) : hv_usb_reset(board.vusb, 5000);
+        int bad = all(c, &r, 4, 1) != 0 || (in && r > 0 && all(c, data, (size_t)r, 1) != 0);
+        free(data);
+        if (bad) break;
+    }
+    close(c);
+    return NULL;
+}
+
 static void *usb_server(void *unused) {
     (void)unused;
     struct sockaddr_un a = {.sun_family = AF_UNIX};
     snprintf(a.sun_path, sizeof a.sun_path, "%s", usb_path);
     unlink(usb_path);
     int l = socket(AF_UNIX, SOCK_STREAM, 0);
-    if (l < 0 || bind(l, (struct sockaddr *)&a, sizeof a) != 0 || listen(l, 1) != 0) return perror("boot_probe: usb socket"), NULL;
-    for (;;) {
-        int c = accept(l, NULL, NULL);
-        if (c < 0) return NULL;
-        struct __attribute__((packed)) { uint8_t kind, a, b; uint16_t value, index; uint32_t len; } q;
-        while (all(c, &q, sizeof q, 0) == 0 && q.len <= 16u << 20) {
-            uint8_t *data = calloc(1, q.len + 1);
-            int in = q.kind < 2 && (q.a & 0x80);
-            if (!in && q.len && all(c, data, q.len, 0) != 0) { free(data); break; }
-            int32_t r = q.kind == 0 ? hv_usb_control(board.vusb, q.a, q.b, q.value, q.index, data, (uint16_t)q.len, 10000)
-                      : q.kind == 1 ? hv_usb_bulk(board.vusb, q.a, data, q.len, 10000)
-                      : q.kind == 2 ? (int32_t)hv_usb_wait_online(board.vusb, 60000) : hv_usb_reset(board.vusb, 5000);
-            if (all(c, &r, 4, 1) != 0 || (in && r > 0 && all(c, data, (size_t)r, 1) != 0)) { free(data); break; }
-            free(data);
-        }
-        close(c);
+    if (l < 0 || bind(l, (struct sockaddr *)&a, sizeof a) != 0 || listen(l, 8) != 0) return perror("boot_probe: usb socket"), NULL;
+    for (int c; (c = accept(l, NULL, NULL)) >= 0;) {
+        pthread_t t;
+        if (pthread_create(&t, NULL, usb_client, (void *)(intptr_t)c) != 0) close(c);
+        else pthread_detach(t);
     }
+    return NULL;
 }
 
 /* A crash in translated code: the host instruction, what is around it, and where the guest was. */

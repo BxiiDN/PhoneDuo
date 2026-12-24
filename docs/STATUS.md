@@ -34,7 +34,7 @@ di Mac ("Engine on a Mac") belum pernah jalan: per 24 Desember 2026 GitHub kekur
 |---|---|---|---|
 | `restore-boot` | Menjalankan sistem restore iOS 26.1 | tested | Firmware Apple yang tidak diubah dan ditandatangani Apple mencapai kernel, launchd, dan layanan restore, di Linux. Lihat [Uji boot](#uji-boot). |
 | `install` | Memasang iOS ke disk virtual | not implemented | Layanan restore muncul di USB, tetapi belum ada yang menjalankan pemasangan sampai selesai. |
-| `home-screen` | iOS dengan Home Screen | not implemented | Butuh sistem terpasang, layar yang digambar iOS, dan sentuhan. |
+| `home-screen` | iOS dengan Home Screen | blocked | Sistem yang ditandatangani Apple untuk papan virtual tidak berisi Home Screen, dan iOS dari iPhone asli tidak ditandatangani untuk papan itu. Lihat [Mengapa belum ada Home Screen](FIRMWARE.md#mengapa-belum-ada-home-screen). |
 | `duo-firmware` | Menjalankan firmware iPhone Duo asli | blocked | Dibuat untuk chip T8160: interrupt controller, GPU, layar, penyimpanan, dan Secure Enclave-nya tidak ada di sini. Lihat [FIRMWARE.md](FIRMWARE.md). |
 | `inspect` | Memeriksa isi IPSW | tested | Test otomatis, dan dicoba pada image resmi untuk iPhone Duo, iPhone virtual, dan Mac. |
 

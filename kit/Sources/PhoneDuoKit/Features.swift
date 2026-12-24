@@ -31,7 +31,7 @@ public struct Feature: Identifiable, Equatable, Sendable {
         Feature("network", "Engine", "Network", .implemented, "The virtio network card and NAT of Henge. Not yet seen in use by iOS."),
         Feature("restore-boot", "Firmware", "Start iOS 26.1's restore system", .tested, "Apple's unmodified, signed firmware reached the kernel, launchd and the restore service, on Linux. Not yet on an iPhone."),
         Feature("install", "Firmware", "Install iOS onto the virtual disk", .notImplemented, "The restore service comes up on USB. Nothing drives it to the end yet."),
-        Feature("home-screen", "Firmware", "iOS with its Home Screen", .notImplemented, "Needs an installed system, a display iOS draws on, and touch."),
+        Feature("home-screen", "Firmware", "iOS with its Home Screen", .blocked, "Apple signs only a server system without a Home Screen for the virtual board. iOS for a real iPhone would run here only with its signature checks patched out, which this app does not do."),
         Feature("duo-firmware", "Firmware", "Start the real iPhone Duo's firmware", .blocked, "It is built for the T8160 chip: its interrupt controller, GPU, display, storage and Secure Enclave are not here."),
         Feature("inspect", "Firmware", "Look into an IPSW", .tested, "Automated tests, and tried on Apple's live images for iPhone Duo, the virtual iPhone and a Mac."),
         Feature("firmware-installer", "App", "Firmware installer", .implemented, "The code under it is tested on Linux against Apple's servers. The screen has not run on an iPhone."),
