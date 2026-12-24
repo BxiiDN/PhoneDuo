@@ -107,5 +107,47 @@ lebih dulu, GPU belakangan.** Jangan menganggap SEP virtual penuh sebagai satu-s
 6. Lock Screen → SpringBoard; lalu akselerasi GPU.
 Setiap langkah: kode + tes nyata + laporan hasil/kendala/yang belum jalan.
 
+## Audit perangkat untuk rantai boot (#6)
+Diaudit dari kode nyata di `devices/`:
+- **Timer** (`timer.c`): timer generik ARM (CNTV/CNTP), menggerakkan **PPI GIC** (vtimer PPI 27, ptimer).
+  **Kesenjangan untuk board bergaya-Apple:** di SoC Apple, timer generik mengangkat **FIQ** langsung lewat
+  CNTV_CTL — AIC tidak menanganinya (dikonfirmasi audit AIC). Jadi bila board memakai AIC, timer harus
+  diarahkan ke jalur **FIQ CPU**, bukan AIC. Untuk board generik berbasis GIC (lihat #7), wiring GIC yang ada
+  sudah benar.
+- **UART** (`pl011.c`): PL011 ARM — dipakai board vmapple (Mac virtual) dan cocok untuk board generik. UART
+  Apple S5L/"uart-1" (register ULCON/UCON/UTRSTAT/UTXH) **belum** ada; hanya diperlukan bila mem-boot konsol
+  firmware Apple.
+- **`serial.c`** bukan UART: itu derivasi **nomor seri** (ECID→string) untuk identitas device tree. (Nama
+  menyesatkan; dicatat.)
+- **Penyimpanan** (`virtio_blk.c` + `bdif.c`): virtio-blk (varian vmapple pakai PCI ID Apple). Cocok untuk
+  board generik asalkan XNU punya driver virtio-blk. SoC t8030 asli memakai **NVMe Apple (ANS2)**, belum ada
+  — dependensi nyata bila meniru hardware asli.
+- **WDT**: tidak ada. Tidak wajib untuk mencapai userland; dicatat.
+- **RTC** (`pl031.c`): RTC ARM; SoC Apple pakai RTC lain (PMU/SPMI). Minor.
+
+## Banding ios-qemu dan implikasi (#7)
+Dari README lgrachov/ios-qemu (dibaca 2026-12; klaim self-report, belum saya jalankan). Ini **menguatkan
+arah Target C** dengan bukti, bukan mengubahnya:
+- **Target:** iPhone X (iPhone10,3 / D22AP), iOS 16.7.16, A11 (bukan t8030). Kernel **dibangun dari XNU
+  sumber-terbuka (xnu-8796)** + seri patch. **Tanpa fork QEMU**: QEMU stock di board **"virt" generik**, plus
+  boot stub dan "driver kecil bawaan untuk perangkat generik QEMU" yang ditambahkan ke kernel.
+- **Mencapai Lock Screen → SpringBoard** dengan userland iPhone X asli (launchd, backboardd, SpringBoard,
+  Settings, Safari) dari **IPSW milik pengguna**; device tree digenerasi oleh `tools/mkadt.py`.
+- **Tanpa SEP** (stub AppleKeyStore, AMFI/sandbox permisif, tanpa data protection). **Tanpa GPU** — "everything
+  drawn in software", CoreAnimation di CPU, tampilan via **ramfb**. Sentuh via virtio-tablet→HID, keyboard
+  virtio-keyboard→HID, storage UFS/HFS+, jaringan virtio-net. Host: hvf di Mac Apple Silicon.
+- **Implikasi untuk PhoneDuo (bukti kuat):** SpringBoard **tidak** butuh model SoC t8030. Jalur yang terbukti =
+  **board generik** (virt + virtio + framebuffer software) + **XNU sumber-terbuka yang ditambahi driver untuk
+  perangkat generik kita** + **ADT yang digenerasi sendiri** + userland IPSW pengguna + SEP distub + render
+  perangkat lunak. PhoneDuo **sudah memiliki** sebagian besar resep ini: GICv3 lengkap, virtio-blk/net/input,
+  framebuffer software (`fb`/`fbdev`), dan generator ADT (`adt`). Perbedaan: ios-qemu memakai **GIC** di board
+  virt, sedangkan AIC kita untuk profil t8030. Untuk board generik, GIC yang sudah ada bisa dipakai apa adanya;
+  AIC tetap sah dan teruji untuk profil t8030 nanti (tidak dibuang).
+- **Catatan host-target:** ios-qemu memakai QEMU-TCG/hvf desktop. Target host PhoneDuo tetap **aplikasi
+  iPhone**; keunggulan JIT arm64→arm64 PhoneDuo relevan, tetapi kelayakan di perangkat (memori, entitlement
+  JIT, GPU) tetap belum terbukti — tidak diklaim.
+- **Dependensi yang masih perlu Anda sediakan** (untuk tahap userland, bukan sekarang): IPSW iPhone legal milik
+  Anda (userland + `DeviceTree.*.im4p` yang dibutuhkan MobileGestalt), dan toolchain build XNU sumber-terbuka.
+
 ## Status komponen (ringkas)
 Lihat `docs/STATUS.md` dan `docs/ARCHITECTURE.md`. Rilis terakhir: `v0.1.0-beta.2`.
