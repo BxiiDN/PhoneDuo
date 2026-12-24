@@ -25,12 +25,15 @@ static HvMachine m;
 static HvCpu cpu;
 static HvVmapple board;
 static int checks, failures;
+static const char *first_fail;
+static uint64_t first_fail_got, first_fail_want;
 
 static void check(const char *what, uint64_t got, uint64_t want) {
     checks++;
     if (got != want) {
         printf("  FAIL %s: %llx, expected %llx\n", what, (unsigned long long)got, (unsigned long long)want);
         failures++;
+        if (!first_fail) { first_fail = what; first_fail_got = got; first_fail_want = want; }
     }
 }
 
@@ -654,5 +657,9 @@ int main(void) {
     unlink(root_path);
     unlink(aux_path);
     printf("%d checks, %d failures\n", checks, failures);
+    /* The test runner shows only the last line, so repeat the first failure here. */
+    if (first_fail)
+        printf("first failure: %s: got %llx, expected %llx\n", first_fail,
+               (unsigned long long)first_fail_got, (unsigned long long)first_fail_want);
     return failures != 0;
 }
