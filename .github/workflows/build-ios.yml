@@ -25,7 +25,35 @@ env:
   IOS_DEPS: ${{ github.workspace }}/Husk/build/ios-arm64/sysroot
 
 jobs:
+  # A tag's commit has normally been built already, when it was pushed. Its files are used then: GitHub's Macs can be out
+  # of capacity, and a release should not stay empty because of that.
+  built:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - id: find
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-ios.yml/runs?head_sha=$GITHUB_SHA&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].id // empty')
+          # Artifacts go away after a while.
+          if [ -n "$run" ]; then
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '[.artifacts[] | select(.expired | not)] | length')
+            [ "$n" -ge 2 ] || run=
+          fi
+          echo "Earlier build of $GITHUB_SHA: ${run:-none}"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
   app:
+    needs: built
+    if: needs.built.outputs.run == ''
     # An Intel Mac: it only cross-compiles for the iPhone here, and GitHub's arm64 Macs can be out of capacity for hours.
     runs-on: macos-26-intel
     timeout-minutes: 90
@@ -103,18 +131,21 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: app
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && (needs.app.result == 'success' || needs.built.outputs.run != '') }}
+    needs: [built, app]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
+          run-id: ${{ needs.built.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
