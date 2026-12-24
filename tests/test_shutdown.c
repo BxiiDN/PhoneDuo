@@ -107,8 +107,31 @@ static void stop_during_cpu_on(void) {
     hv_machine_free(&machine);
 }
 
+/* A CPU starts as at reset, with floating point trapped on a Mac's board and open on an iPhone's: the SPTM saves SIMD
+   registers there before anything opens it, and a trap at that point is a kernel panic ("cpu 1 failed to boot"). */
+static void cpu_on_state(int gxf) {
+    if (hv_machine_init(&machine, 4 << 20)) exit(1);
+    machine.gxf = gxf;
+    for (int i = 0; i < 2; i++) {
+        hv_cpu_reset_index(&cpus[i], &machine, i);
+        cpus[i].mpidr = i;
+    }
+    cpus[1].off = cpus[1].parked_off = 1;
+    cpus[0].x[0] = 0xc4000003;
+    cpus[0].x[1] = 1;
+    cpus[0].x[2] = 0x10000;
+    cpus[0].x[3] = 77;
+    hv_exception_insn(&cpus[0], 0xd4000002, 0x10000);
+    check("CPU_ON succeeds", cpus[0].x[0] == 0 && !cpus[1].off);
+    check("it starts where it was told, with its context", cpus[1].pc == 0x10000 && cpus[1].x[0] == 77);
+    check("floating point is open on an iPhone's board only", cpus[1].cpacr_el1 >> 20 == (gxf ? 3 : 0));
+    hv_machine_free(&machine);
+}
+
 int main(void) {
     alarm(15);
+    cpu_on_state(0);
+    cpu_on_state(1);
     for (int caller = 0; caller < 2; caller++) {
         power_request(0x84000008, caller);
         power_request(0x84000009, caller);
