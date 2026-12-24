@@ -8,6 +8,7 @@
 #include "sysreg.h"
 #include "vmapple.h"
 #include "fb.h"
+#include "aic.h"
 
 DECLARE_PROGRAM(p_timer_irq);
 DECLARE_PROGRAM(p_uart);
@@ -662,6 +663,50 @@ static void test_fb(void) {
     check("fb unconfigured read fails", (uint64_t)hv_fb_read_bgra(&z, out, 16), (uint64_t)-1);
 }
 
+/* The Apple Interrupt Controller (AIC v1): the first component of a t8030-class
+   machine. All interrupts reset masked; AIC_EVENT returns the lowest pending unmasked
+   interrupt; masking hides it; the CPU IRQ line follows. */
+static void test_aic(void) {
+    uint64_t base = VMAPPLE_FB + 0x10000;
+    HvAic *d = hv_aic_create(&m, base, 64);
+    check("aic created", d != NULL, 1);
+    if (!d) return;
+    check("aic revision", rd32(base + HV_AIC_REVISION), 1);
+    check("aic info = nr_irqs", rd32(base + HV_AIC_INFO), 64);
+    /* Everything masked at reset: a hardware line asserts but AIC_EVENT shows nothing. */
+    hv_aic_set_irq(d, 5, 1);
+    check("hw state reflects line 5", rd32(base + HV_AIC_HW_STATE), 1u << 5);
+    check("masked -> no event", rd32(base + HV_AIC_EVENT), HV_AIC_EVT_NONE);
+    check("masked -> cpu irq line low", (uint64_t)m.percpu[0].irq_line, 0);
+    /* Unmask 5: it dispatches, and the CPU line rises. */
+    wr32(base + HV_AIC_MASK_CLR, 1u << 5);
+    check("unmasked 5 dispatches", rd32(base + HV_AIC_EVENT), ((uint32_t)HV_AIC_EVT_HW << 16) | 5);
+    check("C event API agrees", (uint64_t)hv_aic_event(d), ((uint32_t)HV_AIC_EVT_HW << 16) | 5);
+    check("cpu irq line high", (uint64_t)m.percpu[0].irq_line, 1);
+    /* The handler masks 5 while servicing: AIC_EVENT stops returning it. */
+    wr32(base + HV_AIC_MASK_SET, 1u << 5);
+    check("masked again -> no event", rd32(base + HV_AIC_EVENT), HV_AIC_EVT_NONE);
+    check("cpu irq line low again", (uint64_t)m.percpu[0].irq_line, 0);
+    /* Two lines pending and unmasked: the lower number wins. */
+    hv_aic_set_irq(d, 3, 1);
+    wr32(base + HV_AIC_MASK_CLR, (1u << 5) | (1u << 3));
+    check("lowest pending wins", rd32(base + HV_AIC_EVENT), ((uint32_t)HV_AIC_EVT_HW << 16) | 3);
+    /* A software-set interrupt behaves like a hardware one. */
+    hv_aic_set_irq(d, 3, 0);
+    hv_aic_set_irq(d, 5, 0);
+    wr32(base + HV_AIC_SW_SET, 1u << 10);
+    wr32(base + HV_AIC_MASK_CLR, 1u << 10);
+    check("sw-set dispatches", rd32(base + HV_AIC_EVENT), ((uint32_t)HV_AIC_EVT_HW << 16) | 10);
+    wr32(base + HV_AIC_SW_CLR, 1u << 10);
+    check("sw-clear removes it", rd32(base + HV_AIC_EVENT), HV_AIC_EVT_NONE);
+    /* An IPI shows as its own event type (reset-unmasked). */
+    wr32(base + HV_AIC_IPI_SET, 1u);
+    check("ipi dispatches", rd32(base + HV_AIC_EVENT), (uint32_t)HV_AIC_EVT_IPI << 16);
+    wr32(base + HV_AIC_IPI_CLR, 1u);
+    check("ipi cleared", rd32(base + HV_AIC_EVENT), HV_AIC_EVT_NONE);
+    /* d stays registered on the machine (no remove-mmio); the process exits after. */
+}
+
 /* The MMIO front-end: a guest configures a framebuffer through registers and the host
    scans it out as BGRA. */
 static void test_fbdev(void) {
@@ -740,6 +785,7 @@ int main(void) {
     test_virtio_balloon();
     test_virtio_touch();
     test_fb();
+    test_aic();
     test_fbdev();
     test_aes();
     /* MSI frame: valid type register, doorbell pends the INTID */

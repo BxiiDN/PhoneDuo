@@ -15,6 +15,8 @@ pergantian model. Baca bersama `CLAUDE.md`. Perbarui saat ada perubahan nyata; j
   host membaca frame via `hv_fbdev_frame`. Terpasang ke board di belakang `HV_FB` (mati secara bawaan).
   Diuji di `test_devices` (33 pemeriksaan: tiga format, alpha, di luar jangkauan, register MMIO, enable,
   flush). **Belum ada tamu yang menggerakkannya** — ini substrat scanout.
+- **AIC v1** (`devices/aic.{c,h}`): komponen pertama model mesin t8030 (interrupt controller Apple). Mandiri,
+  berunit-tes, belum terpasang ke board. Lihat peta jalan langkah 2.
 - **Penyimpanan virtual**: virtio-blk + bdif, teruji.
 - **Boot Apple**: firmware virtual-iPhone yang ditandatangani Apple berjalan di engine sampai layanan restore,
   lalu berhenti di `load_sep_os` (kernel panic karena tidak ada enclave). Belum ada yang tertulis ke disk.
@@ -70,10 +72,15 @@ lebih dulu, GPU belakangan.** Jangan menganggap SEP virtual penuh sebagai satu-s
 ## Peta jalan bertahap
 1. **Scanout framebuffer linear → BGRA (host-readable), tanpa Metal.** Fondasi software rendering, bisa diuji
    di Linux. ✅ **Selesai** — `devices/fb.*` + front-end MMIO `devices/fbdev.*`, 33 pemeriksaan di `test_devices`.
-2. **Model mesin kelas t8030 (AIC, peta memori, rantai boot) — bertahap, besar. ← berikutnya, titik keputusan
-   arsitektur.** Ini potongan terbesar: userland iPhone asli (SpringBoard) dibuat untuk SoC t8030, bukan papan
-   vmapple, jadi tanpa model mesin ini SpringBoard tidak akan jalan. Mulai dari komponen mandiri yang bisa
-   diuji terpisah (mis. interrupt controller AIC, seperti `gicv3.c`), seperti qemu-t8030.
+2. **Model mesin kelas t8030 (AIC, peta memori, rantai boot) — bertahap, besar. ← SEDANG dikerjakan, titik
+   keputusan arsitektur.** Ini potongan terbesar: userland iPhone asli (SpringBoard) dibuat untuk SoC t8030,
+   bukan papan vmapple, jadi tanpa model mesin ini SpringBoard tidak akan jalan.
+   - ✅ **AIC v1** (`devices/aic.{c,h}`): interrupt controller Apple (pengganti GIC di SoC A7–A13). Subset
+     register (INFO/EVENT/MASK/SW/HW_STATE/IPI) + dispatch IRQ terendah tak-ter-mask + menggerakkan
+     `percpu[].irq_line`. Layout dari referensi publik (driver kernel `irq-apple-aic` + qemu-t8030, tingkat
+     antarmuka), bukan firmware Apple. 16 pemeriksaan di `test_devices`. **Mandiri, belum terpasang ke board,
+     belum digerakkan tamu** — benar hanya sejauh unit tesnya.
+   - ⬜ Berikutnya: peta memori t8030, rantai boot (iBoot/kernelcache + device tree), timer/WDT, lalu papan.
 3. Membawa userland iOS asli milik pengguna + XNU sumber terbuka yang ditambal; SEP distub secukupnya.
 4. IOMobileFramebuffer (jalur software render) → sambungkan ke scanout langkah 1 → melihat piksel.
 5. Touchscreen (sudah ada perangkatnya) + keyboard ke lapisan input iOS.
