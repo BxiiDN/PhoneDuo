@@ -11,6 +11,7 @@
 #include "pl011.h"
 #include "pl061.h"
 #include "pl031.h"
+#include "fbdev.h"
 #include "virtio_blk.h"
 #include "virtio_input.h"
 #include "virtio_usb.h"
@@ -39,6 +40,7 @@
 #define VMAPPLE_RTC_SELECT 0x30240000ull /* not in QEMU's map; see vmapple.c */
 #define VMAPPLE_CTRR       0x30260000ull /* macOS 27: avp-ctrr, the kernel text lock's information and registers */
 #define VMAPPLE_SEALED     0x30270000ull /* macOS 27: avp-sealed-registers */
+#define VMAPPLE_FB         0x30280000ull /* our own software-rendering framebuffer (HV_FB); not in QEMU's map */
 #define VMAPPLE_PCIE_ECAM  0x40000000ull
 #define VMAPPLE_PCIE_MMIO  0x50000000ull
 #define VMAPPLE_MEM        0x70000000ull
@@ -65,6 +67,7 @@ typedef struct HvVmapple {
     HvBdif *bdif;
     HvAes *aes;
     struct HvPvgLite *pvg;   /* our own graphics device (the Mac replaces it with the framework) */
+    HvFbDev *fbdev;          /* software-rendering framebuffer, added when HV_FB is set */
     HvVirtioBlk *aux_blk, *root_blk;
     HvVirtioNet *net;
     HvVirtioSnd *snd;

@@ -649,6 +649,49 @@ static void test_fb(void) {
     check("fb unconfigured read fails", (uint64_t)hv_fb_read_bgra(&z, out, 16), (uint64_t)-1);
 }
 
+/* The MMIO front-end: a guest configures a framebuffer through registers and the host
+   scans it out as BGRA. */
+static void test_fbdev(void) {
+    HvFbDev *d = hv_fbdev_create(&m, VMAPPLE_FB);
+    check("fbdev created", d != NULL, 1);
+    if (!d) return;
+    check("fbdev ID is 'FBUF'", rd32(VMAPPLE_FB + 0x00), HV_FBDEV_MAGIC);
+    check("fbdev version", rd32(VMAPPLE_FB + 0x04), 1);
+    uint64_t gpa = VMAPPLE_MEM + 0x3900000;
+    /* A 2x2 BGRA framebuffer; pixel (x,y) = {x, y, x + y, 0}. */
+    for (uint32_t y = 0; y < 2; y++)
+        for (uint32_t x = 0; x < 2; x++) {
+            uint8_t px[4] = {(uint8_t)x, (uint8_t)y, (uint8_t)(x + y), 0};
+            hv_phys_write(&m, gpa + (y * 2 + x) * 4, px, 4);
+        }
+    wr32(VMAPPLE_FB + 0x08, 2);        /* width */
+    wr32(VMAPPLE_FB + 0x0c, 2);        /* height */
+    wr32(VMAPPLE_FB + 0x10, 0);        /* stride: auto */
+    wr32(VMAPPLE_FB + 0x14, HV_FB_BGRA8888);
+    wr32(VMAPPLE_FB + 0x18, (uint32_t)gpa);
+    wr32(VMAPPLE_FB + 0x1c, (uint32_t)(gpa >> 32));
+    check("fbdev addr reads back", (uint64_t)rd32(VMAPPLE_FB + 0x18) | (uint64_t)rd32(VMAPPLE_FB + 0x1c) << 32, gpa);
+    check("fbdev frame fails while disabled", (uint64_t)hv_fbdev_frame(d, (uint8_t[16]){0}, 8, NULL, NULL), (uint64_t)-1);
+    wr32(VMAPPLE_FB + 0x20, 1);        /* enable: latch */
+    uint8_t out[16]; uint32_t w = 0, h = 0;
+    check("fbdev frame ok once enabled", (uint64_t)hv_fbdev_frame(d, out, 8, &w, &h), 0);
+    check("fbdev frame width", w, 2);
+    check("fbdev frame height", h, 2);
+    check("fbdev (1,1) B", out[(1 * 2 + 1) * 4 + 0], 1);
+    check("fbdev (1,1) G", out[(1 * 2 + 1) * 4 + 1], 1);
+    check("fbdev (1,1) R", out[(1 * 2 + 1) * 4 + 2], 2);
+    check("fbdev alpha opaque", out[(1 * 2 + 1) * 4 + 3], 0xff);
+    /* The flush doorbell counts frames. */
+    wr32(VMAPPLE_FB + 0x24, 1);
+    wr32(VMAPPLE_FB + 0x24, 1);
+    check("fbdev counts flushes", rd32(VMAPPLE_FB + 0x28), 2);
+    /* Disable: scanout stops. */
+    wr32(VMAPPLE_FB + 0x20, 0);
+    check("fbdev disabled reads 0", rd32(VMAPPLE_FB + 0x20), 0);
+    check("fbdev frame fails again", (uint64_t)hv_fbdev_frame(d, out, 8, NULL, NULL), (uint64_t)-1);
+    /* d is left registered on the machine (no remove-mmio); the process exits after. */
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     if (hv_machine_init(&m, 4 << 20) != 0) return 1;
@@ -684,6 +727,7 @@ int main(void) {
     test_virtio_balloon();
     test_virtio_touch();
     test_fb();
+    test_fbdev();
     test_aes();
     /* MSI frame: valid type register, doorbell pends the INTID */
     check("msi type valid", rd32(VMAPPLE_GIC_MSI + 8) >> 31, 1);

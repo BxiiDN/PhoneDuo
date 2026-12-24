@@ -9,6 +9,12 @@ pergantian model. Baca bersama `CLAUDE.md`. Perbarui saat ada perubahan nyata; j
 - **Perangkat**: GICv3, PL011/PL031/PL061, PCIe/ECAM, xHCI (+ trackpad multitouch USB Apple), virtio-blk/
   net/snd/balloon, **virtio-input (keyboard, mouse, dan touchscreen digitizer absolut)**, AES, GPU paravirtual
   (`pvg_lite` + `pvg_metal`, Metal → hanya host macOS/iOS).
+- **Software-rendering scanout**: `devices/fb.{c,h}` mengubah framebuffer linear di RAM tamu (BGRA8888/
+  XRGB8888/RGB565) menjadi BGRA, tanpa Metal/GPU, dengan pemeriksaan batas per baris. Front-end MMIO
+  `devices/fbdev.{c,h}` (register ID/geometri/format/alamat/enable/flush) agar tamu bisa mengonfigurasinya;
+  host membaca frame via `hv_fbdev_frame`. Terpasang ke board di belakang `HV_FB` (mati secara bawaan).
+  Diuji di `test_devices` (33 pemeriksaan: tiga format, alpha, di luar jangkauan, register MMIO, enable,
+  flush). **Belum ada tamu yang menggerakkannya** — ini substrat scanout.
 - **Penyimpanan virtual**: virtio-blk + bdif, teruji.
 - **Boot Apple**: firmware virtual-iPhone yang ditandatangani Apple berjalan di engine sampai layanan restore,
   lalu berhenti di `load_sep_os` (kernel panic karena tidak ada enclave). Belum ada yang tertulis ke disk.
@@ -63,8 +69,11 @@ lebih dulu, GPU belakangan.** Jangan menganggap SEP virtual penuh sebagai satu-s
 
 ## Peta jalan bertahap
 1. **Scanout framebuffer linear → BGRA (host-readable), tanpa Metal.** Fondasi software rendering, bisa diuji
-   di Linux. ← sedang dikerjakan.
-2. Model mesin kelas t8030 (AIC, peta memori, rantai boot) — bertahap, besar.
+   di Linux. ✅ **Selesai** — `devices/fb.*` + front-end MMIO `devices/fbdev.*`, 33 pemeriksaan di `test_devices`.
+2. **Model mesin kelas t8030 (AIC, peta memori, rantai boot) — bertahap, besar. ← berikutnya, titik keputusan
+   arsitektur.** Ini potongan terbesar: userland iPhone asli (SpringBoard) dibuat untuk SoC t8030, bukan papan
+   vmapple, jadi tanpa model mesin ini SpringBoard tidak akan jalan. Mulai dari komponen mandiri yang bisa
+   diuji terpisah (mis. interrupt controller AIC, seperti `gicv3.c`), seperti qemu-t8030.
 3. Membawa userland iOS asli milik pengguna + XNU sumber terbuka yang ditambal; SEP distub secukupnya.
 4. IOMobileFramebuffer (jalur software render) → sambungkan ke scanout langkah 1 → melihat piksel.
 5. Touchscreen (sudah ada perangkatnya) + keyboard ke lapisan input iOS.

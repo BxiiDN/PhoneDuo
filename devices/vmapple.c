@@ -330,6 +330,9 @@ int hv_vmapple_create(HvVmapple *b, HvMachine *m, HvCpu *cpu, uint64_t ram_size,
     /* HV_TOUCH adds a virtual touchscreen. Off by default, so the verified restore
        boot keeps exactly the devices it had; a touchscreen-aware guest turns it on. */
     if (getenv("HV_TOUCH")) b->touch = hv_virtio_input_create(m, b->pcie, HV_VINPUT_TOUCH);
+    /* HV_FB adds the software-rendering framebuffer. Off by default: no guest drives it
+       yet, and the verified restore boot keeps exactly the devices it had. */
+    if (getenv("HV_FB")) b->fbdev = hv_fbdev_create(m, VMAPPLE_FB);
     if (!getenv("HV_NO_SOUND")) b->snd = hv_virtio_snd_create(m, b->pcie);
     if ((aux && !b->aux_blk) || (root && !b->root_blk)) return -1;
     if (getenv("HV_BALLOON")) {
@@ -385,6 +388,7 @@ void hv_vmapple_destroy(HvVmapple *b) {
     if (b->keyboard) { pthread_mutex_destroy(&b->keyboard->mu); free(b->keyboard); }
     if (b->mouse) { pthread_mutex_destroy(&b->mouse->mu); free(b->mouse); }
     if (b->touch) { pthread_mutex_destroy(&b->touch->mu); free(b->touch); }
+    hv_fbdev_free(b->fbdev);
     if (b->usb) { pthread_mutex_destroy(&b->usb->mu); free(b->usb); }
     if (b->gic) { pthread_mutex_destroy(&b->gic->mu); free(b->gic); }
     free(b->net);
