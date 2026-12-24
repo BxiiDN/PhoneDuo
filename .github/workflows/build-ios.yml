@@ -24,7 +24,8 @@ env:
 
 jobs:
   app:
-    runs-on: macos-26
+    # An Intel Mac: it only cross-compiles for the iPhone here, and GitHub's arm64 Macs can be out of capacity for hours.
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
