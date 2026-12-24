@@ -227,8 +227,8 @@ struct JITSetupFlow: View {
         page(symbol: "doc.badge.plus", title: "Use a pairing file",
              subtitle: "A pairing file made on a computer lets iPhone Duo talk to this \(device) the same way.") {
             VStack(alignment: .leading, spacing: 14) {
-                point(1, "On a computer, make this \(device)'s pairing file with the "
-                       + "[StikDebug pairing-file guide](https://github.com/StikDebug/StikDebug-Guide/blob/main/pairing_file.md).",
+                point(1, "On a computer, connect this \(device) to [iloader](https://iloader.app), open **Manage Pairing File** "
+                       + "and tap **Export**.",
                       done: jit.pairingSource == .imported)
                 point(2, "Save it to Files, or AirDrop it to this \(device).",
                       done: jit.pairingSource == .imported)

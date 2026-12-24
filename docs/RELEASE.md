@@ -8,7 +8,9 @@
 Memasang:
 
 - `PhoneDuo.ipa`: lewat SideStore atau AltStore, yang menandatanganinya dengan sertifikat Anda.
-- `PhoneDuo.tipa`: untuk TrollStore.
+- `PhoneDuo.tipa`: untuk TrollStore, hanya di iOS 17.0 persis.
+
+Panduan per versi iOS: [docs/INSTALL.md](https://github.com/BxiiDN/PhoneDuo/blob/claude/confident-cerf-c9akrf/docs/INSTALL.md).
 
 Butuh iPhone A14 atau lebih baru, iOS 17 ke atas, dan JIT. Firmware Apple tidak disertakan; aplikasi mengunduhnya dari Apple.
 
