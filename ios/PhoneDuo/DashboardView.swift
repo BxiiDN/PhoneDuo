@@ -27,6 +27,7 @@ struct DashboardView: View {
 
                 DeskHeading("This device")
                 Rows {
+                    Row(HostPhone.this.name, detail: hostDetail, symbol: "iphone") { EmptyView() }
                     Button { jit.showSetup = !JITBootstrap.ready } label: {
                         Row("JIT", detail: jit.status ?? jit.error, symbol: "bolt") {
                             Text(JITBootstrap.ready ? "On" : "Off").foregroundStyle(JITBootstrap.ready ? Desk.good : Desk.warn).font(.system(size: 15, weight: .semibold))
@@ -73,6 +74,13 @@ struct DashboardView: View {
         }
         .frame(height: 290)
         .environment(\.colorScheme, .dark)
+    }
+
+    private var hostDetail: String {
+        let host = HostPhone.this
+        if host.tooOld { return "Too old for the engine. It needs an iPhone 12 or later." }
+        let system = "iOS \(UIDevice.current.systemVersion)"
+        return host.isTarget ? "\(system). One of the iPhones this app is made for." : system
     }
 
     private var line: String {

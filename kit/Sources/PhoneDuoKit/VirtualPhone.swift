@@ -17,7 +17,10 @@ public struct VirtualPhone: Codable, Identifiable, Hashable, Sendable {
     /// The furthest any run of it got, as seen in the guest's own log.
     public var furthest: Milestone?
 
-    public static let memoryChoices = [2048, 3072, 4096]
+    /// Below 1.5 GB Apple's first boot stage does not start.
+    public static let memoryChoices = [1536, 2048, 3072, 4096]
+    /// "1.5 GB"
+    public static func memoryText(_ mb: Int) -> String { (mb % 1024 == 0 ? "\(mb / 1024)" : String(format: "%.1f", Double(mb) / 1024)) + " GB" }
     public static let diskChoices = [16, 32, 64, 128]
     public static let cpuChoices = [1, 2, 4]
 

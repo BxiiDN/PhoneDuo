@@ -119,4 +119,20 @@ final class StoreTests: XCTestCase {
         }
         XCTAssertEqual(rows.sorted(), Feature.all.map { "\($0.id) \($0.status.rawValue)" }.sorted())
     }
+
+    func testHostPhones() {
+        let gb: UInt64 = 1 << 30
+        XCTAssertEqual([HostPhone(identifier: "iPhone14,5", memoryBytes: 4 * gb).name, HostPhone(identifier: "iPhone19,2", memoryBytes: 12 * gb).name], ["iPhone 13", "iPhone 18 Pro"])
+        XCTAssertEqual(HostPhone(identifier: "iPhone14,5", memoryBytes: 4 * gb).suggestedMemoryMB, 1536)
+        XCTAssertEqual(HostPhone(identifier: "iPhone14,2", memoryBytes: 6 * gb).suggestedMemoryMB, 2048)
+        // Every iPhone from 13 to 18 is meant, and so is one that doesn't exist yet.
+        for id in HostPhone.names.keys where !id.hasPrefix("iPhone13,") { XCTAssertTrue(HostPhone(identifier: id, memoryBytes: 8 * gb).isTarget, id) }
+        let next = HostPhone(identifier: "iPhone20,1", memoryBytes: 12 * gb)
+        XCTAssertTrue(next.isTarget && !next.tooOld && next.name == "iPhone20,1")
+        // iPhone 12 has the instructions; iPhone 11 doesn't.
+        XCTAssertFalse(HostPhone(identifier: "iPhone13,2", memoryBytes: 4 * gb).tooOld)
+        XCTAssertTrue(HostPhone(identifier: "iPhone12,1", memoryBytes: 4 * gb).tooOld)
+        XCTAssertFalse(HostPhone(identifier: "arm64", memoryBytes: 8 * gb).tooOld, "the simulator")
+        XCTAssertEqual(VirtualPhone.memoryChoices.map(VirtualPhone.memoryText), ["1.5 GB", "2 GB", "3 GB", "4 GB"])
+    }
 }

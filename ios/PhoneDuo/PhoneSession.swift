@@ -38,6 +38,7 @@ final class PhoneSession: ObservableObject {
     /// Why it cannot start now, or nil.
     func obstacle(_ p: VirtualPhone) -> String? {
         if isOn { return phone?.id == p.id ? "It is already on." : "\(phone?.name ?? "Another iPhone") is on. One runs at a time." }
+        if HostPhone.this.tooOld { return "\(HostPhone.this.name) is too old: the engine needs an iPhone 12 or later." }
         guard let version = Library.shared.version(p.firmware) else { return "Its firmware, \(p.firmware), isn't on this device." }
         guard version.report.verdict == .startsRestoreSystem else { return "Its firmware can't start here: it isn't made for a virtual iPhone." }
         guard version.ready else { return "Its firmware isn't complete. Install \(p.firmware) again." }

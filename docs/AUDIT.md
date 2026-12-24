@@ -86,7 +86,7 @@ hanya `1` (iPhone). Kit menolak firmware iPad dan Mac dengan alasan yang jelas, 
 4. **Antarmuka iOS.** Image `vresearch101ap` ditujukan untuk riset server. Apakah pemasangannya menghasilkan SpringBoard
    belum kami ketahui. Proyek komunitas yang menampilkan iOS di mesin virtual umumnya mencampur dan menambal firmware.
 5. **JIT di iOS.** Aplikasi hanya boleh menjalankan kode buatannya selama ada debugger yang mengizinkan.
-6. **Memori.** Guest minimal 2 GB, ditambah cache kode 512 MB atau lebih.
+6. **Memori.** Guest minimal 1,5 GB (iBSS berhenti dengan 1 GB), ditambah cache kode 512 MB atau lebih.
 
 ## 7. Rencana
 

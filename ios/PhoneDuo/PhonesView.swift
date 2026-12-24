@@ -14,7 +14,7 @@ struct PhonesView: View {
                 if library.all.isEmpty { Note("A virtual iPhone is a disk, an identity and its settings. Make one here once its firmware is installed.") } else {
                     Rows {
                         ForEach(library.all) { p in
-                            LinkRow(title: p.name, detail: "\(p.firmware) · \(p.memoryMB / 1024) GB memory · \(session.isCurrent(p) ? "On" : "Off")", symbol: "iphone") { PhoneView(id: p.id) }
+                            LinkRow(title: p.name, detail: "\(p.firmware) · \(VirtualPhone.memoryText(p.memoryMB)) memory · \(session.isCurrent(p) ? "On" : "Off")", symbol: "iphone") { PhoneView(id: p.id) }
                         }
                     }
                     .padding(.top, 8)
@@ -33,7 +33,7 @@ private struct NewPhoneView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var name = "iPhone"
     @State private var firmware = ""
-    @State private var memory = 2048
+    @State private var memory = HostPhone.this.suggestedMemoryMB
     @State private var disk = 32
     @State private var network = true
 
@@ -45,7 +45,7 @@ private struct NewPhoneView: View {
                     Picker("Firmware", selection: $firmware) {
                         ForEach(library.startable) { Text("iOS \($0.report.version) (\($0.id))").tag($0.id) }
                     }
-                    Picker("Memory", selection: $memory) { ForEach(VirtualPhone.memoryChoices, id: \.self) { Text("\($0 / 1024) GB").tag($0) } }
+                    Picker("Memory", selection: $memory) { ForEach(VirtualPhone.memoryChoices, id: \.self) { Text(VirtualPhone.memoryText($0)).tag($0) } }
                     Picker("Disk", selection: $disk) { ForEach(VirtualPhone.diskChoices, id: \.self) { Text("\($0) GB").tag($0) } }
                     Toggle("Network", isOn: $network)
                 } footer: { Text("The disk starts blank and takes up almost no space. Installing iOS onto it isn't possible yet.") }
@@ -94,7 +94,7 @@ struct PhoneView: View {
 
                 DeskHeading("Settings")
                 Rows {
-                    choice("Memory", p.memoryMB, VirtualPhone.memoryChoices, on) { "\($0 / 1024) GB" } set: { v in change(p) { $0.memoryMB = v } }
+                    choice("Memory", p.memoryMB, VirtualPhone.memoryChoices, on) { VirtualPhone.memoryText($0) } set: { v in change(p) { $0.memoryMB = v } }
                     choice("Processors", p.cpus, VirtualPhone.cpuChoices, on) { "\($0)" } set: { v in change(p) { $0.cpus = v } }
                     Row("Network", detail: "Through this iPhone's own connection") {
                         Toggle("Network", isOn: Binding(get: { p.network }, set: { v in change(p) { $0.network = v } })).labelsHidden().disabled(on)

@@ -34,7 +34,8 @@ masih versi uji coba. Kalau halaman itu masih kosong, versi pertamanya belum ter
 | `PhoneDuo.ipa` | SideStore atau AltStore, yang menandatanganinya dengan sertifikat Anda |
 | `PhoneDuo.tipa` | TrollStore, yang untuk aplikasi ini hanya berlaku di iOS 17.0 persis |
 
-Yang dibutuhkan: iPhone dengan A14 atau lebih baru, iOS 17 ke atas, dan JIT. Caranya berbeda tiap versi iOS; langkah
+Dibuat untuk **iPhone 13 sampai iPhone 18, dan yang lebih baru** (iPhone 12 juga memenuhi syarat), dengan iOS 17 ke atas
+dan JIT. Belum ada model yang diuji langsung. Caranya berbeda tiap versi iOS; langkah
 lengkapnya, termasuk untuk iOS 26, ada di **[panduan memasang](docs/INSTALL.md)**.
 
 ## Memakai

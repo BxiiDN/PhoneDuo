@@ -2,6 +2,11 @@ import Foundation
 import PhoneDuoKit
 import SwiftUI
 
+extension HostPhone {
+    /// The iPhone this is running on.
+    static let this = HostPhone(identifier: HengeLog.deviceModel, memoryBytes: ProcessInfo.processInfo.physicalMemory)
+}
+
 /// What is kept on this device: firmware versions and virtual iPhones.
 @MainActor
 final class Library: ObservableObject {

@@ -1,7 +1,25 @@
 # Memasang iPhone Duo
 
 Belum ada yang menjalankan aplikasi ini di iPhone fisik. Langkah di bawah disusun dari kode aplikasi dan panduan resmi
-tiap alat. Butuh iPhone dengan A14 atau lebih baru (iPhone 12 ke atas).
+tiap alat.
+
+## iPhone yang didukung
+
+| iPhone | Chip | Memori awal iPhone virtual |
+|---|---|---|
+| 13, 13 mini, SE (generasi ke-3) | A15, RAM 4 GB | 1,5 GB |
+| 13 Pro, 13 Pro Max, 14, 14 Plus | A15, RAM 6 GB | 2 GB |
+| 14 Pro, 14 Pro Max, 15, 15 Plus | A16 | 2 GB |
+| 15 Pro, 15 Pro Max | A17 Pro | 2 GB |
+| Seri 16, termasuk 16e | A18, A18 Pro | 2 GB |
+| Seri 17, 17e, dan Air | A19, A19 Pro | 2 GB |
+| 18 Pro, 18 Pro Max, iPhone Duo | A20 Pro | 2 GB |
+| Yang lebih baru | | 2 GB |
+
+"Didukung" berarti chip dan versi iOS-nya memenuhi syarat engine, bukan bahwa model itu sudah diuji. iPhone 12 (A14) juga
+memenuhi syarat. iPhone 11 ke bawah tidak punya instruksi yang dibutuhkan, dan aplikasi menolak menyalakan mesin di sana.
+
+## Pilih cara memasang
 
 | iOS Anda | Cara memasang | Cara JIT |
 |---|---|---|
