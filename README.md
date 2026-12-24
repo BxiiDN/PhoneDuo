@@ -27,7 +27,7 @@ Status tiap fitur, lengkap dengan buktinya, ada di **[docs/STATUS.md](docs/STATU
 ## Unduh
 
 File `PhoneDuo.ipa` dan `PhoneDuo.tipa` diterbitkan di **[Releases](https://github.com/BxiiDN/PhoneDuo/releases)**. Semuanya
-masih versi uji coba.
+masih versi uji coba. Kalau halaman itu masih kosong, versi pertamanya belum terbit.
 
 | File | Untuk |
 |---|---|

@@ -121,5 +121,11 @@ jobs:
         run: |
           set -eu
           (cd out && sha256sum PhoneDuo.ipa PhoneDuo.tipa > SHA256SUMS.txt && cat SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" out/PhoneDuo.ipa out/PhoneDuo.tipa out/SHA256SUMS.txt \
-            --verify-tag --prerelease --title "iPhone Duo $GITHUB_REF_NAME" --notes-file docs/RELEASE.md
+          # Published by hand on GitHub: the tag came with a release that has no files yet.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --prerelease --notes-file docs/RELEASE.md
+            gh release upload "$GITHUB_REF_NAME" out/PhoneDuo.ipa out/PhoneDuo.tipa out/SHA256SUMS.txt --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/PhoneDuo.ipa out/PhoneDuo.tipa out/SHA256SUMS.txt \
+              --verify-tag --prerelease --title "iPhone Duo $GITHUB_REF_NAME" --notes-file docs/RELEASE.md
+          fi

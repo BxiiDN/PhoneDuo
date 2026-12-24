@@ -15,7 +15,7 @@ Daftar yang sama tampil di aplikasi (System > Feature status, `kit/Sources/Phone
 
 **Belum ada satu pun yang dijalankan di iPhone fisik.** Semua uji boot dilakukan di Linux (qemu-user, tanpa layar).
 
-Aplikasi terkompilasi dengan Xcode 26.6 di GitHub Actions ("Build iOS app") dan IPA-nya terbit di Releases. Test engine
+Aplikasi terkompilasi dengan Xcode 26.6 di GitHub Actions ("Build iOS app") dan terkemas menjadi IPA. Test engine
 di Mac ("Engine on a Mac") belum pernah jalan: per 24 Desember 2026 GitHub kekurangan runner macOS arm64.
 
 ## Engine
