@@ -15,8 +15,10 @@ pergantian model. Baca bersama `CLAUDE.md`. Perbarui saat ada perubahan nyata; j
   host membaca frame via `hv_fbdev_frame`. Terpasang ke board di belakang `HV_FB` (mati secara bawaan).
   Diuji di `test_devices` (33 pemeriksaan: tiga format, alpha, di luar jangkauan, register MMIO, enable,
   flush). **Belum ada tamu yang menggerakkannya** — ini substrat scanout.
-- **AIC v1** (`devices/aic.{c,h}`): komponen pertama model mesin t8030 (interrupt controller Apple). Mandiri,
-  berunit-tes, belum terpasang ke board. Lihat peta jalan langkah 2.
+- **AIC v1** (`devices/aic.{c,h}`): interrupt controller Apple, teraudit vs referensi (auto-mask-on-ack, IPI).
+- **Device tree sendiri** (`devices/adt.{c,h}`) + **board virtual generik** (`devices/vboard.{c,h}`): RAM+AIC+
+  framebuffer pada alamat generik kita (bukan t8030), dengan DT yang digenerasi sendiri dan jalur frame host.
+  Berunit-tes integrasi; belum ada tamu yang boot. Lihat peta jalan langkah 2.
 - **Penyimpanan virtual**: virtio-blk + bdif, teruji.
 - **Boot Apple**: firmware virtual-iPhone yang ditandatangani Apple berjalan di engine sampai layanan restore,
   lalu berhenti di `load_sep_os` (kernel panic karena tidak ada enclave). Belum ada yang tertulis ke disk.
@@ -88,7 +90,17 @@ lebih dulu, GPU belakangan.** Jangan menganggap SEP virtual penuh sebagai satu-s
      - **Belum diimplementasi (dicatat):** tampilan per-CPU di 0x5000+ (stride 0x80), `IPI_DEFER`, multi-die
        (field DIE [31:24], di sini selalu 0), penegakan `AIC_CONFIG`/`GLBCFG.IEN`, dan jalur fast-IPI sysreg.
        Tidak diperlukan untuk satu CPU tanpa tamu; ditambah saat board/tamu menuntutnya.
-   - ⬜ Berikutnya: peta memori t8030, rantai boot (iBoot/kernelcache + device tree), timer/WDT, lalu papan.
+   - ✅ **Device tree yang dihasilkan sendiri** (`devices/adt.{c,h}`): encoder+reader format ADT datar yang
+     dibaca XNU (format publik, isi = deskripsi perangkat virtual kita sendiri, bukan DT/firmware Apple).
+     Round-trip teruji.
+   - ✅ **Board virtual generik** (`devices/vboard.{c,h}`): merakit RAM + AIC + framebuffer pada **alamat
+     pilihan kita sendiri** (tegas BUKAN t8030) di satu mesin, dan memancarkan device tree yang digenerasi
+     sendiri (memory/aic/framebuffer dengan reg). Jalur display host membaca frame via `hv_vboard_frame`
+     (BGRA, software render). Tes integrasi: AIC terjangkau di alamat board, framebuffer scan-out, DT berisi
+     perangkat dengan alamat benar. **Belum ada tamu/XNU yang boot di atasnya.**
+   - ⬜ Berikutnya: timer/WDT generik + hubungkan IRQ perangkat ke AIC board; lalu bawa XNU sumber-terbuka.
+   - **Profil hardware iPhone 11 (t8030) dipisah**: alamat & device tree asli harus dari IPSW pengguna; tidak
+     dikarang di sini. Board generik di atas tidak bergantung padanya.
 3. Membawa userland iOS asli milik pengguna + XNU sumber terbuka yang ditambal; SEP distub secukupnya.
 4. IOMobileFramebuffer (jalur software render) → sambungkan ke scanout langkah 1 → melihat piksel.
 5. Touchscreen (sudah ada perangkatnya) + keyboard ke lapisan input iOS.

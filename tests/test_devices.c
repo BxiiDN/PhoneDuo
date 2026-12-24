@@ -10,6 +10,7 @@
 #include "fb.h"
 #include "aic.h"
 #include "adt.h"
+#include "vboard.h"
 
 DECLARE_PROGRAM(p_timer_irq);
 DECLARE_PROGRAM(p_uart);
@@ -705,6 +706,54 @@ static void test_adt(void) {
     hv_adt_free(root);
 }
 
+static void p_wr32(HvMachine *vm, uint64_t pa, uint32_t v) { hv_phys_write(vm, pa, &v, 4); }
+static uint32_t p_rd32(HvMachine *vm, uint64_t pa) { uint32_t v = 0; hv_phys_read(vm, pa, &v, 4); return v; }
+
+/* The generic virtual board brings RAM, the AIC and the framebuffer together on one
+   machine, and hands out a device tree it generates itself. It runs on its own
+   HvMachine so its generic map does not collide with the vmapple test board. */
+static void test_vboard(void) {
+    static HvMachine vm;
+    if (hv_machine_init(&vm, 1 << 20) != 0) { check("vboard machine init", 0, 1); return; }
+    HvVboard vb;
+    check("vboard create", hv_vboard_create(&vb, &vm, 8 << 20) == 0 ? 1 : 0, 1);
+    /* The AIC answers at the board's chosen address on this machine. */
+    check("vboard aic reachable", p_rd32(&vm, HV_VBOARD_AIC_BASE + HV_AIC_INFO), HV_VBOARD_NR_IRQS);
+    /* The framebuffer is wired: a 2x2 BGRA surface in RAM scans out through the board. */
+    uint64_t fbgpa = HV_VBOARD_RAM_BASE + 0x1000;
+    for (uint32_t y = 0; y < 2; y++)
+        for (uint32_t x = 0; x < 2; x++) {
+            uint8_t px[4] = {(uint8_t)(x + 1), (uint8_t)(y + 1), (uint8_t)(x + y + 2), 0};
+            hv_phys_write(&vm, fbgpa + (y * 2 + x) * 4, px, 4);
+        }
+    p_wr32(&vm, HV_VBOARD_FB_BASE + 0x08, 2);            /* width */
+    p_wr32(&vm, HV_VBOARD_FB_BASE + 0x0c, 2);            /* height */
+    p_wr32(&vm, HV_VBOARD_FB_BASE + 0x14, HV_FB_BGRA8888);
+    p_wr32(&vm, HV_VBOARD_FB_BASE + 0x18, (uint32_t)fbgpa);
+    p_wr32(&vm, HV_VBOARD_FB_BASE + 0x1c, (uint32_t)(fbgpa >> 32));
+    p_wr32(&vm, HV_VBOARD_FB_BASE + 0x20, 1);            /* enable */
+    uint8_t out[16]; uint32_t w = 0, h = 0;
+    check("vboard frame ok", (uint64_t)hv_vboard_frame(&vb, out, 8, &w, &h), 0);
+    check("vboard frame size", (w << 16) | h, (2u << 16) | 2);
+    check("vboard pixel (1,1) R", out[(1 * 2 + 1) * 4 + 2], 4);
+    check("vboard pixel (1,1) alpha", out[(1 * 2 + 1) * 4 + 3], 0xff);
+    /* The generated device tree describes exactly these devices at these addresses. */
+    size_t dlen; const uint8_t *dtb = hv_vboard_dtb(&vb, &dlen);
+    check("vboard has dtb", dtb != NULL && dlen > 0, 1);
+    const uint8_t *v; uint32_t vl; uint64_t a, s;
+    check("dtb aic/reg", (uint64_t)hv_adt_find_prop(dtb, dlen, "aic", "reg", &v, &vl), 0);
+    memcpy(&a, v, 8);
+    check("dtb aic addr", a, HV_VBOARD_AIC_BASE);
+    check("dtb memory/reg", (uint64_t)hv_adt_find_prop(dtb, dlen, "memory", "reg", &v, &vl), 0);
+    memcpy(&a, v, 8); memcpy(&s, v + 8, 8);
+    check("dtb memory addr", a, HV_VBOARD_RAM_BASE);
+    check("dtb memory size", s, 8ull << 20);
+    check("dtb framebuffer/reg", (uint64_t)hv_adt_find_prop(dtb, dlen, "framebuffer", "reg", &v, &vl), 0);
+    memcpy(&a, v, 8);
+    check("dtb framebuffer addr", a, HV_VBOARD_FB_BASE);
+    hv_vboard_destroy(&vb);
+}
+
 /* The Apple Interrupt Controller (AIC v1): the first component of a t8030-class
    machine. All interrupts reset masked; AIC_EVENT returns the lowest pending unmasked
    interrupt; masking hides it; the CPU IRQ line follows. */
@@ -838,6 +887,7 @@ int main(void) {
     test_virtio_touch();
     test_fb();
     test_adt();
+    test_vboard();
     test_aic();
     test_fbdev();
     test_aes();
