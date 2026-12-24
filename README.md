@@ -35,10 +35,10 @@ masih versi uji coba. Kalau halaman itu masih kosong, versi pertamanya belum ter
 | File | Untuk |
 |---|---|
 | `PhoneDuo.ipa` | SideStore atau AltStore, yang menandatanganinya dengan sertifikat Anda |
-| `PhoneDuo.tipa` | TrollStore |
+| `PhoneDuo.tipa` | TrollStore, yang untuk aplikasi ini hanya berlaku di iOS 17.0 persis |
 
-Yang dibutuhkan: iPhone dengan A14 atau lebih baru, iOS 17 ke atas, dan JIT (StikDebug, TrollStore, jailbreak, atau helper
-bawaan di iOS 26 ke atas).
+Yang dibutuhkan: iPhone dengan A14 atau lebih baru, iOS 17 ke atas, dan JIT. Caranya berbeda tiap versi iOS; langkah
+lengkapnya, termasuk untuk iOS 26, ada di **[panduan memasang](https://github.com/BxiiDN/PhoneDuo/blob/claude/confident-cerf-c9akrf/docs/INSTALL.md)**.
 
 ## Memakai
 
