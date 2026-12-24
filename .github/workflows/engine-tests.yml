@@ -1,0 +1,28 @@
+# The engine's tests (CPU, MMU, JIT, guarded execution, devices) on Linux arm64: natively on GitHub's arm64 runner,
+# under qemu on x86-64. No Mac, and nothing of Apple's, is needed.
+name: Engine tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04-arm, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld make $([ "$(uname -m)" = aarch64 ] || echo qemu-user gcc-aarch64-linux-gnu)
+      - name: Build and run the tests
+        run: make -j4 -C port/linux test
