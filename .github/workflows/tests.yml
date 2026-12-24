@@ -26,6 +26,10 @@ jobs:
           sudo apt-get install -y clang lld make $([ "$(uname -m)" = aarch64 ] || echo qemu-user gcc-aarch64-linux-gnu)
       - name: Build and run the tests
         run: make -j4 -C port/linux test
+      - name: Build the restore tools
+        run: |
+          sudo apt-get install -y libcurl4-openssl-dev libzip-dev zlib1g-dev
+          port/linux/build_restore.sh
 
   # The kit the app is built on (firmware, signing request, boot chain), on made-up files.
   kit:

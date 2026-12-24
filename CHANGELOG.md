@@ -14,5 +14,7 @@ The first version of iPhone Duo, forked from Henge.
 - PhoneDuoKit: reads IPSWs without downloading them whole, says what can start and why, asks Apple for a ticket, drives
   the boot chain, and keeps firmware versions and virtual iPhones.
 - A new app for iPhone only, with the status of every feature in it.
-- The engine's tests run on Linux.
+- The engine's tests run on Linux, and so does Apple's restore against the engine (`port/linux/build_restore.sh`). It stops at
+  the Secure Enclave.
+- The vendored restore tools check TLS certificates, which upstream turns off.
 - Removed: macOS as a guest, running Mac apps, sharing, snapshots, external displays, and everything for iPad.

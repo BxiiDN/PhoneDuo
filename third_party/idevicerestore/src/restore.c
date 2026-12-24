@@ -1289,8 +1289,7 @@ int restore_send_url_asset(struct idevicerestore_client_t* client, plist_t messa
 
 	char curl_error_message[CURL_ERROR_SIZE];
 	CURL* handle = curl_easy_init();
-	/* disable SSL verification to allow download from untrusted https locations */
-	curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 0);
+	curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 1L); // iPhone Duo: off upstream
 
 	query_response* response = malloc(sizeof(query_response));
 	if (response == NULL) {
@@ -1398,8 +1397,7 @@ int restore_send_streamed_image_decryption_key(struct idevicerestore_client_t* c
 	plist_mem_free(iter);
 
 	CURL* handle = curl_easy_init();
-	/* disable SSL verification to allow download from untrusted https locations */
-	curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 0);
+	curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 1L); // iPhone Duo: off upstream
 
 	query_response* response = malloc(sizeof(query_response));
 	if (response == NULL) {

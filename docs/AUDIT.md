@@ -79,7 +79,7 @@ hanya `1` (iPhone). Kit menolak firmware iPad dan Mac dengan alasan yang jelas, 
 1. **Perangkat keras T8160.** Kernel iPhone Duo memakai 460 system register khusus Apple; kernel iPhone virtual 18.
    Device tree-nya berisi 552 simpul: AIC, DART, SART, ANS, DCP, GPU G19P, AOP, dan lainnya. Tiap satu adalah pekerjaan
    rekayasa balik tersendiri. Proyek ini tidak menjanjikannya.
-2. **Secure Enclave.** sepOS terenkripsi dengan kunci di dalam chip. Yang bergantung padanya (kode sandi, Data
+2. **Secure Enclave.** sepOS iPhone asli terenkripsi dengan kunci di dalam chip (milik papan virtual tidak; lihat STATUS.md). Yang bergantung padanya (kode sandi, Data
    Protection, Face ID, aktivasi, Apple Account) tidak akan bekerja.
 3. **Penandatanganan.** Apple menandatangani `vresearch101ap`, tetapi menolak `vphone600ap` (status 94) dan firmware
    iPhone Duo untuk perangkat yang bukan aslinya. Proyek ini tidak memakai firmware yang ditambal.

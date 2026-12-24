@@ -25,7 +25,7 @@ di Mac ("Engine on a Mac") belum pernah jalan: per 24 Desember 2026 GitHub kekur
 | `cpu` | Emulasi CPU ARM64, JIT, MMU | tested | Test otomatis di Linux arm64, native dan lewat qemu. Menjalankan sistem restore iOS 26.1 di sana. |
 | `gxf` | Guarded execution (GXF, SPRR) | tested | Test otomatis, dan SPTM serta TXM Apple berjalan di atasnya. Sebagian perilaku disimpulkan dari SPTM, bukan dari dokumentasi. `GXF_ABORT` belum ada. |
 | `smp` | Lebih dari satu CPU | experimental | Lihat [CPU kedua](#cpu-kedua). |
-| `sep` | Secure Enclave | blocked | Hanya mailbox yang menjawab empat permintaan iBoot saat boot. sepOS terenkripsi untuk perangkat aslinya. |
+| `sep` | Secure Enclave | not implemented | Hanya mailbox yang menjawab empat permintaan iBoot saat boot. sepOS papan virtual tidak terenkripsi dan kode awalnya berjalan di engine, tetapi bagian boot ROM dan perangkatnya belum ada. Lihat [Uji pemasangan](#uji-pemasangan). |
 | `network` | Jaringan | implemented | Kartu virtio dan NAT dari Henge. Belum terlihat dipakai iOS. |
 
 ## Firmware
@@ -33,7 +33,7 @@ di Mac ("Engine on a Mac") belum pernah jalan: per 24 Desember 2026 GitHub kekur
 | Id | Fitur | Status | Bukti dan batasnya |
 |---|---|---|---|
 | `restore-boot` | Menjalankan sistem restore iOS 26.1 | tested | Firmware Apple yang tidak diubah dan ditandatangani Apple mencapai kernel, launchd, dan layanan restore, di Linux. Lihat [Uji boot](#uji-boot). |
-| `install` | Memasang iOS ke disk virtual | not implemented | Layanan restore muncul di USB, tetapi belum ada yang menjalankan pemasangan sampai selesai. |
+| `install` | Memasang iOS ke disk virtual | not implemented | Baru dicoba di Linux: restore Apple mulai, menemukan disk, lalu berhenti saat memuat sistem Secure Enclave. Belum ada yang tertulis ke disk. Lihat [Uji pemasangan](#uji-pemasangan). |
 | `home-screen` | iOS dengan Home Screen | blocked | Sistem yang ditandatangani Apple untuk papan virtual tidak berisi Home Screen, dan iOS dari iPhone asli tidak ditandatangani untuk papan itu. Lihat [Mengapa belum ada Home Screen](FIRMWARE.md#mengapa-belum-ada-home-screen). |
 | `duo-firmware` | Menjalankan firmware iPhone Duo asli | blocked | Dibuat untuk chip T8160: interrupt controller, GPU, layar, penyimpanan, dan Secure Enclave-nya tidak ada di sini. Lihat [FIRMWARE.md](FIRMWARE.md). |
 | `inspect` | Memeriksa isi IPSW | tested | Test otomatis, dan dicoba pada image resmi untuk iPhone Duo, iPhone virtual, dan Mac. |
@@ -69,6 +69,21 @@ Urutan yang tercapai, dibaca dari log dan memori guest:
 Itu sistem **restore**: tanpa Home Screen, dan framebuffer-nya tetap hitam. Itu juga firmware **iPhone virtual** milik
 Apple, bukan firmware iPhone Duo. Test otomatis tidak mengulang uji ini karena firmware Apple tidak boleh ikut di repo.
 Alatnya ada: `tools/boot_probe.c` dan `kit/Sources/phoneduo`.
+
+## Uji pemasangan
+
+24 Desember 2026, di Linux, satu CPU, 4 GB, disk kosong 16 GB, firmware cloudOS 26.1 yang tidak diubah. Alat restore di
+`third_party/` dibangun dengan `port/linux/build_restore.sh` dan disambungkan ke `boot_probe --usb-socket`.
+
+1. Apple menandatangani tiketnya, dan semua komponen terkirim. Dari kernel dimulai sampai `restored_external` muncul di
+   USB butuh hampir lima menit di emulasi ini.
+2. `restored_external` menerima perintah restore: pemeriksaan kecocokan, waktu, tiket, dan penyimpanan selesai dengan hasil 0.
+3. Di langkah `load_sep_os`, `seputil` menyerahkan sepOS ke Secure Enclave. Tidak ada yang menjawab, dan kernel panic:
+   `SEP Boot Failure: status check 1 failed`. Disk masih kosong.
+
+Jadi langkah berikutnya Secure Enclave virtual. sepOS untuk `vresearch101` adalah kode arm64 yang tidak terenkripsi, tidak
+seperti milik iPhone Duo. Dijalankan langsung di engine, ia sampai menyalakan MMU-nya sendiri, lalu berhenti karena
+argumen dari boot ROM SEP belum ada. Yang belum dibuat: argumen itu, perangkat kriptonya, dan mailbox ke kernel.
 
 ## CPU kedua
 
