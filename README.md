@@ -24,13 +24,36 @@ not been run on a physical iPhone.*
 
 Status tiap fitur, lengkap dengan buktinya, ada di **[docs/STATUS.md](docs/STATUS.md)** dan di dalam aplikasi.
 
-## Aplikasi
+## Unduh
 
-Dashboard, Firmware Installer, Firmware Version Manager, Virtual iPhone Manager, Boot dan Shutdown, Virtual Storage
-Manager, Performance Settings, GPU Settings, JIT Management, System Logs, dan Feature Status. Khusus iPhone: tidak ada
-iPad, iPadOS, atau macOS.
+File `PhoneDuo.ipa` dan `PhoneDuo.tipa` diterbitkan di **[Releases](https://github.com/BxiiDN/PhoneDuo/releases)**. Kalau
+halaman itu masih kosong, versi pertamanya belum terbit.
 
-Host: iOS 17 ke atas, A14 ke atas, dan JIT (StikDebug, TrollStore, jailbreak, atau helper bawaan di iOS 26+).
+| File | Untuk |
+|---|---|
+| `PhoneDuo.ipa` | SideStore atau AltStore, yang menandatanganinya dengan sertifikat Anda |
+| `PhoneDuo.tipa` | TrollStore |
+
+Yang dibutuhkan: iPhone dengan A14 atau lebih baru, iOS 17 ke atas, dan JIT (StikDebug, TrollStore, jailbreak, atau helper
+bawaan di iOS 26 ke atas).
+
+## Memakai
+
+1. **System > JIT**: nyalakan JIT. Tanpa itu tidak ada yang bisa dijalankan.
+2. **Firmware**: pasang iOS 26.1 untuk iPhone virtual. Yang diunduh sekitar 231 MB, langsung dari Apple.
+3. **iPhones**: buat iPhone virtual, lalu tekan **Start**.
+4. Buka **System > Logs > iOS kernel** untuk melihat jalannya. Layarnya hitam, dan itu memang keadaannya sekarang.
+
+## Isi aplikasi
+
+| Tab | Isi |
+|---|---|
+| Dashboard | iPhone yang menyala atau yang berikutnya, tombol daya, keadaan perangkat |
+| Firmware | Firmware Installer dan Firmware Version Manager |
+| iPhones | Virtual iPhone Manager, Boot dan Shutdown, pengaturan tiap iPhone |
+| System | Virtual Storage Manager, Performance, GPU, JIT Management, System Logs, Feature Status |
+
+Khusus iPhone: tidak ada iPad, iPadOS, atau macOS.
 
 ## Dokumen
 
