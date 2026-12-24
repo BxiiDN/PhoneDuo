@@ -1,0 +1,155 @@
+/* boot_probe: run real firmware code on the engine and say how far it got.
+ *
+ *   boot_probe --load FILE@ADDR [--load FILE@ADDR ...] --entry ADDR [--sp ADDR] [--rom FILE] [--disk F --aux F]
+ *              [--seconds N] [--ram MB] [--ecid N] [--board-id N] [--installer] [--usb-socket PATH] [--log N]
+ *
+ * Images are raw (what `phoneduo-fw extract` writes) and go into guest memory unchanged; nothing is patched. With
+ * --rom the machine starts in that boot ROM as usual, otherwise CPU 0 starts at --entry as if a boot ROM had just
+ * jumped there. The guest's serial port goes to standard output, everything else to standard error.
+ * --usb-socket offers the guest's USB device port to one client at a time (see usb_server).
+ * The report at the end is what the guest did, not a verdict that anything booted. */
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include "dispatch.h"
+#include "sysreg.h"
+#include "usb_host.h"
+#include "vmapple.h"
+
+static HvMachine m;
+static HvCpu cpus[1];
+static HvVmapple board = {.ram_fd = -1};
+static int seconds = 20;
+static _Atomic int finished;
+
+static void *watchdog(void *unused) {
+    (void)unused;
+    for (int ms = 0; ms < seconds * 1000 && !finished; ms++) {
+        usleep(1000);
+        hv_machine_kick_all(&m);
+    }
+    if (!finished) hv_machine_halt(&m, HV_HALT_HOST);
+    return NULL;
+}
+
+static int load(const char *arg) {
+    char path[1024];
+    const char *at = strrchr(arg, '@');
+    if (!at || (size_t)(at - arg) >= sizeof path) return fprintf(stderr, "boot_probe: %s: want FILE@ADDR\n", arg), -1;
+    memcpy(path, arg, (size_t)(at - arg));
+    path[at - arg] = 0;
+    uint64_t pa = strtoull(at + 1, NULL, 0);
+    FILE *f = fopen(path, "rb");
+    if (!f) return perror(path), -1;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    rewind(f);
+    uint8_t *to = n > 0 ? hv_phys_ptr(&m, pa, (uint64_t)n) : NULL;
+    int bad = !to || fread(to, 1, (size_t)n, f) != (size_t)n;
+    fclose(f);
+    if (bad) return fprintf(stderr, "boot_probe: %s: %ld bytes do not fit in guest memory at 0x%llx\n", path, n, (unsigned long long)pa), -1;
+    fprintf(stderr, "boot_probe: %s: %ld bytes at 0x%llx\n", path, n, (unsigned long long)pa);
+    return 0;
+}
+
+/* The guest's USB device port for a script: each request is {u8 kind, u8 a, u8 b, u16 value, u16 index, u32 length} and,
+   when sending, the data; each answer is {i32 result} and, when receiving, that many bytes. kind 0: control transfer
+   (a = bmRequestType, b = bRequest); 1: bulk (a = endpoint); 2: wait until the guest is on the bus; 3: bus reset. */
+static const char *usb_path;
+static int all(int fd, void *p, size_t n, int out) {
+    for (uint8_t *b = p; n;) {
+        ssize_t r = out ? write(fd, b, n) : read(fd, b, n);
+        if (r <= 0) return -1;
+        b += r, n -= (size_t)r;
+    }
+    return 0;
+}
+
+static void *usb_server(void *unused) {
+    (void)unused;
+    struct sockaddr_un a = {.sun_family = AF_UNIX};
+    snprintf(a.sun_path, sizeof a.sun_path, "%s", usb_path);
+    unlink(usb_path);
+    int l = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (l < 0 || bind(l, (struct sockaddr *)&a, sizeof a) != 0 || listen(l, 1) != 0) return perror("boot_probe: usb socket"), NULL;
+    for (;;) {
+        int c = accept(l, NULL, NULL);
+        if (c < 0) return NULL;
+        struct __attribute__((packed)) { uint8_t kind, a, b; uint16_t value, index; uint32_t len; } q;
+        while (all(c, &q, sizeof q, 0) == 0 && q.len <= 16u << 20) {
+            uint8_t *data = calloc(1, q.len + 1);
+            int in = q.kind < 2 && (q.a & 0x80);
+            if (!in && q.len && all(c, data, q.len, 0) != 0) { free(data); break; }
+            int32_t r = q.kind == 0 ? hv_usb_control(board.vusb, q.a, q.b, q.value, q.index, data, (uint16_t)q.len, 10000)
+                      : q.kind == 1 ? hv_usb_bulk(board.vusb, q.a, data, q.len, 10000)
+                      : q.kind == 2 ? (int32_t)hv_usb_wait_online(board.vusb, 60000) : hv_usb_reset(board.vusb, 5000);
+            if (all(c, &r, 4, 1) != 0 || (in && r > 0 && all(c, data, (size_t)r, 1) != 0)) { free(data); break; }
+            free(data);
+        }
+        close(c);
+    }
+}
+
+int main(int argc, char **argv) {
+    const char *loads[16], *rom = NULL, *disk_path = NULL, *aux_path = NULL;
+    int nloads = 0, installer = 0, log = 0;
+    uint64_t entry = 0, ram_mb = 2048, ecid = 0x1234, sp = 0, board_id = 0;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i], *v = i + 1 < argc ? argv[i + 1] : "";
+        if (!strcmp(a, "--installer")) { installer = 1; continue; }
+        if (!strcmp(a, "--load") && nloads < 16) loads[nloads++] = v;
+        else if (!strcmp(a, "--entry")) entry = strtoull(v, NULL, 0);
+        else if (!strcmp(a, "--sp")) sp = strtoull(v, NULL, 0); /* the stack a boot ROM would have left */
+        else if (!strcmp(a, "--rom")) rom = v;
+        else if (!strcmp(a, "--disk")) disk_path = v;
+        else if (!strcmp(a, "--aux")) aux_path = v;
+        else if (!strcmp(a, "--seconds")) seconds = atoi(v);
+        else if (!strcmp(a, "--ram")) ram_mb = strtoull(v, NULL, 0);
+        else if (!strcmp(a, "--ecid")) ecid = strtoull(v, NULL, 0);
+        else if (!strcmp(a, "--board-id")) board_id = strtoull(v, NULL, 0);
+        else if (!strcmp(a, "--usb-socket")) usb_path = v, installer = 1;
+        else if (!strcmp(a, "--log")) log = atoi(v);
+        else return fprintf(stderr, "boot_probe: unknown option %s\n", a), 2;
+        i++;
+    }
+    if (!rom && !entry) return fprintf(stderr, "usage: boot_probe --load FILE@ADDR --entry ADDR | --rom FILE\n"), 2;
+    static HvDisk disk = {.fd = -1, .wfd = -1}, aux = {.fd = -1, .wfd = -1};
+    if ((disk_path && hv_disk_open(&disk, disk_path, 0, 0)) || (aux_path && hv_disk_open(&aux, aux_path, 0, 0)))
+        return perror("boot_probe: disk"), 1;
+    if (hv_machine_init(&m, (size_t)256 << 20) != 0) return fprintf(stderr, "boot_probe: no JIT memory\n"), 1;
+    m.log = log;
+    HvCfgParams cfg = {.nr_cpus = 1, .ecid = ecid, .seed = 1, .board_id = (uint32_t)board_id};
+    if (installer) cfg.run_installer1 = cfg.run_installer2 = 1;
+    const uint8_t mac[6] = {0x02, 0x50, 0x44, 0, 0, 1};
+    if (hv_vmapple_create(&board, &m, cpus, ram_mb << 20, disk_path ? &disk : NULL, aux_path ? &aux : NULL, &cfg, mac) != 0)
+        return fprintf(stderr, "boot_probe: cannot build the machine\n"), 1;
+    if (rom && hv_vmapple_load_rom(&board, rom) != 0) return fprintf(stderr, "boot_probe: cannot read the ROM\n"), 1;
+    for (int i = 0; i < nloads; i++)
+        if (load(loads[i]) != 0) return 1;
+    hv_vmapple_reset_cpu(&board);
+    if (entry) cpus[0].pc = entry;
+    if (sp) cpus[0].sp = sp;
+
+    pthread_t w, u;
+    if (usb_path && board.vusb) pthread_create(&u, NULL, usb_server, NULL);
+    else if (installer && board.vusb) hv_usb_probe_start(board.vusb); /* read the descriptors, as a restoring host would first */
+    pthread_create(&w, NULL, watchdog, NULL);
+    int r = hv_run(&cpus[0]);
+    finished = 1;
+    pthread_join(w, NULL);
+    HvCpu *c = &cpus[0];
+    fflush(stdout);
+    fprintf(stderr, "\nboot_probe: stopped (exit %d, halt %d) after %llu blocks\n", r, (int)c->halted, (unsigned long long)c->icount);
+    fprintf(stderr, "  pc %016llx el%u sp %016llx lr %016llx\n", (unsigned long long)c->pc, c->el, (unsigned long long)c->sp, (unsigned long long)c->x[30]);
+    fprintf(stderr, "  sctlr %llx vbar %llx esr %llx elr %llx far %llx\n", (unsigned long long)c->sctlr_el1, (unsigned long long)c->vbar_el1,
+            (unsigned long long)c->esr_el1, (unsigned long long)c->elr_el1, (unsigned long long)c->far_el1);
+    for (int i = 0; i < 30; i++) fprintf(stderr, "  x%-2d %016llx%s", i, (unsigned long long)c->x[i], i % 4 == 3 ? "\n" : "");
+    if (board.vphone) fprintf(stderr, "\n  messages no Secure Enclave answered: %llu", (unsigned long long)hv_vphone_sep_unanswered(board.vphone));
+    fprintf(stderr, "\n");
+    return 0;
+}

@@ -308,6 +308,11 @@ int hv_vmapple_create(HvVmapple *b, HvMachine *m, HvCpu *cpu, uint64_t ram_size,
     HvCfgParams p = *cfg;
     p.ram_size = ram_size;
     b->cfg = hv_cfg_create(m, VMAPPLE_CONFIG, &p);
+    /* An iPhone board: the same machine plus what vphone.h describes. */
+    if (cfg->board_id == VPHONE_BOARD_VRESEARCH101 || cfg->board_id == VPHONE_BOARD_VPHONE600) {
+        b->vphone = hv_vphone_create(m);
+        if (!b->vphone) return -1;
+    }
     b->pcie = hv_pcie_create(m, b->gic, VMAPPLE_PCIE_ECAM, 0x10000000, VMAPPLE_PCIE_MMIO, 0x1fff0000,
                              32 + VMAPPLE_IRQ_PCIE);
     /* Same order as QEMU's documented command line: aux, root, then the NIC. */
@@ -385,6 +390,7 @@ void hv_vmapple_destroy(HvVmapple *b) {
     free(b->aes);
     free(b->ctrr);
     free(b->sealed);
+    hv_vphone_destroy(b->vphone);
     free(b->cfg);
     if (b->rom && b->rom != MAP_FAILED) munmap(b->rom, ROM_SIZE);
     if (b->ram && b->ram != MAP_FAILED) munmap(b->ram, b->ram_size);

@@ -24,7 +24,7 @@ DEV := $(patsubst $(R)/devices/%.c,$(B)/%.o,$(filter-out %/metallib.c,$(wildcard
 SHIM := $(B)/shims.o $(patsubst %,$(B)/mbed_%.o,aes aesce platform platform_util constant_time)
 ENGINE := $(CORE) $(HOST) $(SHIM)
 
-PLAIN := classify jit_region operands mmu shutdown dt_fixup platform serial legacy_vmm pvg_hash
+PLAIN := classify jit_region operands mmu shutdown dt_fixup platform serial legacy_vmm pvg_hash vphone
 BLOCK := jit mem exc devices
 TESTS := $(addprefix test_,$(PLAIN) $(BLOCK))
 
@@ -68,6 +68,10 @@ $(B)/test_classify: $(R)/tests/test_classify.c $(B)/classify_cases.o $(ENGINE)
 $(B)/test_operands: $(R)/tests/test_operands.c $(B)/operand_cases.o $(ENGINE)
 	$(CC) $(CFLAGS) $^ $(LDFLAGS) -o $@
 $(B)/test_%: $(R)/tests/test_%.c $(ENGINE) $(DEV) $(B)/dt_fixup.o
+	$(CC) $(CFLAGS) $^ $(LDFLAGS) -o $@
+
+# Runs real firmware code on the engine and reports how far it got (tools/boot_probe.c).
+$(B)/boot_probe: $(R)/tools/boot_probe.c $(ENGINE) $(DEV) $(B)/usb_host.o
 	$(CC) $(CFLAGS) $^ $(LDFLAGS) -o $@
 
 # Every test runs, and the target fails if any did. A test keeps a whole HvCpu (2 MB of TLB and more) on its stack.

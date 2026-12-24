@@ -14,6 +14,7 @@
 #include "virtio_blk.h"
 #include "virtio_input.h"
 #include "virtio_usb.h"
+#include "vphone.h"
 #include "xhci.h"
 #include "virtio_net.h"
 #include "virtio_snd.h"
@@ -75,6 +76,7 @@ typedef struct HvVmapple {
     int ram_fd;              /* the file under guest RAM, kept open for the balloon's holes, or -1 */
     uint64_t panic_events;   /* last pvpanic event the guest reported */
     void *ctrr, *sealed;
+    HvVphone *vphone;        /* only on an iPhone board (HvCfgParams.board_id) */
     pthread_t prefault_thread;
     int prefault_started;
     void (*poll)(void);      /* extra device work on the CPU thread each tick (Mac PVG) */
