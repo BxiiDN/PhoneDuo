@@ -7,6 +7,8 @@ name: Build iOS app
 on:
   workflow_dispatch: {}
   push:
+    branches: ["**"]
+    tags: ["v*"] # a version's tag is built and published under Releases
     paths: ["ios/**", "kit/**", "host/**", "core/**", "devices/**", "Makefile", ".github/workflows/build-ios.yml"]
 
 # A newer push replaces a build still waiting for a Mac.
@@ -99,3 +101,25 @@ jobs:
           name: PhoneDuo-tipa-${{ github.sha }}
           path: /Users/runner/Desktop/PhoneDuo.tipa
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          (cd out && sha256sum PhoneDuo.ipa PhoneDuo.tipa > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" out/PhoneDuo.ipa out/PhoneDuo.tipa out/SHA256SUMS.txt \
+            --verify-tag --prerelease --title "iPhone Duo $GITHUB_REF_NAME" --notes-file docs/RELEASE.md
