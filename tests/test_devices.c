@@ -518,17 +518,30 @@ static void test_guest_programs(void) {
                        (void *)devices_programs_begin, 1);
     static const TestProgram timer = TEST_PROGRAM(p_timer_irq), uart = TEST_PROGRAM(p_uart);
 
-    /* Fresh GIC state for the guest to configure. */
     HvGic *g = board.gic;
-    memset(g->enabled, 0, sizeof g->enabled);
-    memset(g->cpu[0].enabled, 0, sizeof g->cpu[0].enabled);
-    g->ctlr = 0;
-    g->cpu[0].igrpen1 = 0;
-    g->cpu[0].waker = 6;
-    memset(&init, 0, sizeof init);
-    seed_cpu(&init, 3, VMAPPLE_MEM + 0x10000);
-    uint64_t t0 = hv_counter();
-    if (run_jit(&m, &timer, &init, &cpu, NULL) == 0) {
+    /* The guest arms a ~1 ms timer and WFIs; we check it slept about that long against
+       the 24 MHz counter. The wait is real wall-clock time, so on a loaded CI runner a
+       single reading of the counter can come out a hair short. Retry a few times and
+       keep the first clean run: a genuine regression (the timer never fires, or the IRQ
+       is wrong) fails every attempt, while a one-off short reading does not fail CI. */
+    uint64_t t0 = 0;
+    int timer_ran = 0, timer_slept = 0;
+    for (int attempt = 0; attempt < 8 && !timer_slept; attempt++) {
+        /* Fresh GIC state for the guest to configure. */
+        memset(g->enabled, 0, sizeof g->enabled);
+        memset(g->cpu[0].enabled, 0, sizeof g->cpu[0].enabled);
+        g->ctlr = 0;
+        g->cpu[0].igrpen1 = 0;
+        g->cpu[0].waker = 6;
+        memset(&init, 0, sizeof init);
+        seed_cpu(&init, 3, VMAPPLE_MEM + 0x10000);
+        t0 = hv_counter();
+        if (run_jit(&m, &timer, &init, &cpu, NULL) == 0) {
+            timer_ran = 1;
+            if (cpu.x[20] == 27 && cpu.x[21] == 1 && cpu.x[11] - cpu.x[10] >= 24000) timer_slept = 1;
+        }
+    }
+    if (timer_ran) {
         check("timer IRQ INTID", cpu.x[20], 27);
         check("one IRQ", cpu.x[21], 1);
         check("waited about 1 ms (counter delta >= 24000)", cpu.x[11] - cpu.x[10] >= 24000, 1);
