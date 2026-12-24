@@ -1,6 +1,6 @@
 # The engine's tests (CPU, MMU, JIT, guarded execution, devices) on Linux arm64: natively on GitHub's arm64 runner,
 # under qemu on x86-64. No Mac, and nothing of Apple's, is needed.
-name: Engine tests
+name: Tests
 
 on:
   push:
@@ -26,3 +26,13 @@ jobs:
           sudo apt-get install -y clang lld make $([ "$(uname -m)" = aarch64 ] || echo qemu-user gcc-aarch64-linux-gnu)
       - name: Build and run the tests
         run: make -j4 -C port/linux test
+
+  # The kit the app is built on (firmware, signing request, boot chain), on made-up files.
+  kit:
+    runs-on: ubuntu-24.04
+    container: swift:6.0
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y zlib1g-dev
+      - run: swift test --package-path kit
