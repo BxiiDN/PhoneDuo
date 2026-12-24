@@ -1,99 +1,88 @@
 <p align="center">
-  <img src="docs/icon.png" width="120" height="120" alt="Henge">
+  <img src="https://raw.githubusercontent.com/BxiiDN/PhoneDuo/claude/confident-cerf-c9akrf/docs/icon.png" width="120" height="120" alt="iPhone Duo">
 </p>
 
-<h1 align="center">Henge</h1>
+<h1 align="center">iPhone Duo</h1>
 
-<p align="center">macOS on your iPhone and iPad.</p>
+<p align="center">Emulator iPhone untuk iPhone, dibuat di atas <a href="https://github.com/Leviidev/Henge">Henge</a>.</p>
 
-<p align="center">
-  <a href="#install">Install</a>
-  ·
-  <a href="docs/architecture.md">How it works</a>
-  ·
-  <a href="https://itslevii.dev">Website</a>
-  ·
-  <a href="https://github.com/Leviidev/Henge/releases">Releases</a>
-</p>
+> **Proyek ini tidak resmi** dan tidak terkait dengan Apple. iPhone, iPhone Duo, dan iOS adalah merek dagang Apple Inc.
+> Proyek ini bukan produk iPhone Duo buatan Apple dan **tidak bisa** menjalankan firmware perangkat itu.
 
-<p align="center">
-  <a href="https://github.com/Leviidev/Henge/releases"><img src="https://img.shields.io/github/downloads/Leviidev/Henge/total?style=flat-square&color=2E6BFF&labelColor=111111" alt="Downloads"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/Leviidev/Henge?style=flat-square&color=2E6BFF&labelColor=111111" alt="GPL-2.0-or-later"></a>
-</p>
+*In English: an unofficial fork of Henge that runs Apple's virtual-iPhone firmware instead of macOS. Today it gets Apple's
+unmodified iOS 26.1 restore system to its restore service, on Linux without a screen. There is no Home Screen, and it has
+not been run on a physical iPhone.*
 
-Download macOS, install it on the device, and use it.
+> Kode iPhone Duo ada di branch [`claude/confident-cerf-c9akrf`](https://github.com/BxiiDN/PhoneDuo/tree/claude/confident-cerf-c9akrf). Branch `main` ini masih berisi kode
+> asli Henge, kecuali halaman ini.
 
-- **Own emulator** — iOS gives apps no hypervisor, so Henge runs the Mac's arm64 code through its own JIT, with its own MMU and devices. It doesn't use QEMU or Virtualization.framework.
-- **Installs on the device** — Henge downloads Apple's restore image and restores it the way a Mac does. No Mac needed, and nothing is decrypted or patched.
-- **Graphics** — macOS draws through a virtual GPU, and Henge replays its commands with Metal. Safari and Electron apps like Discord draw on it.
-- **Touch** — The screen is a Magic Trackpad 2: two fingers to scroll, and the Mac's own gestures work on it — three-finger swipes for Spaces and Mission Control and more. The volume buttons are its buttons: up clicks, down right-clicks, hold to drag. Esc, Tab, Control, Option and Command sit above the keyboard.
-- **Keyboard and mouse** — On iPad, a Magic Keyboard or a Bluetooth keyboard and mouse drive the Mac directly.
-- **External display** — During a Mac session, connect a display with a video-capable USB-C cable or a USB-C/HDMI dock. The mode activates automatically: the monitor shows the Mac, while the iPhone or iPad keeps its trackpad and keyboard controls. Disconnect to return the image to the device. The existing guest resolution is preserved. On iOS 17–26 the same happens through an older iOS route, not yet tried on hardware; outside a Mac session the display mirrors the device. USB-C video is user-confirmed on an iPhone 17 Pro running iOS 27 (development build 0.1/2).
-- **Sharing** — Copy and paste between macOS and the device, and a shared folder that shows up in Files and on the Mac.
-- **Fits the screen** — On iPad, a new Mac gets a screen the shape of the iPad's, so there are no black bars.
+## Yang sudah dan belum bisa
 
-On an iPhone 17 Pro, macOS reaches the lock screen in about 15 seconds. Discord installs, opens in about 15 seconds, logs in and sends messages.
+- **Sudah**: firmware iPhone virtual Apple (cloudOS 26.1, `vresearch101ap`), tanpa diubah dan dengan tiket yang
+  ditandatangani Apple, berjalan dari iBSS sampai kernel, `launchd`, dan layanan restore. Diuji di Linux.
+- **Sudah**: memeriksa IPSW mana pun dan menjelaskan bisa atau tidaknya dijalankan.
+- **Belum**: Home Screen, pemasangan iOS ke disk, layar yang digambar iOS, sentuhan.
+- **Belum dikompilasi dan belum diuji**: aplikasinya, dengan Xcode dan di iPhone fisik.
+- **Tidak bisa**: firmware iPhone Duo asli (chip T8160) dan Secure Enclave.
 
-## Install
+Status tiap fitur, lengkap dengan buktinya, ada di **[docs/STATUS.md](https://github.com/BxiiDN/PhoneDuo/blob/claude/confident-cerf-c9akrf/docs/STATUS.md)** dan di dalam aplikasi.
 
-Sideload `Henge.ipa` from [Releases](https://github.com/Leviidev/Henge/releases) with SideStore or AltStore, or install `Henge.tipa` with TrollStore or TrollStore Lite. To get updates in SideStore or AltStore, add Henge's source, `https://raw.githubusercontent.com/Leviidev/Henge/main/repo.json`, or `https://itslevii.dev/repo.json` for all of Leviidev's apps. iOS or iPadOS 17 or later, on an A14 or M1 chip or newer. So far it's tested only on an iPhone 17 Pro: iPad support is new and hasn't run on a real iPad yet.
+## Unduh
 
-- **JIT** is required: StikDebug, TrollStore (which stops at iOS 17.0), TrollStore Lite (which needs a jailbreak), a jailbreak on its own, or the StikJIT helper built into Henge (iOS 26 or later).
-- **Storage:** about 43 GB free for macOS Sequoia. That's 17 GB for the download, which you can delete afterwards, and 26 GB for the Mac.
-- **Memory:** a Mac gets 4, 6 or 8 GB. Sign Henge with the increased memory limit entitlement if your certificate has it.
+File `PhoneDuo.ipa` dan `PhoneDuo.tipa` diterbitkan di **[Releases](https://github.com/BxiiDN/PhoneDuo/releases)**. Kalau
+halaman itu masih kosong, versi pertamanya belum terbit.
 
-Then open the Install tab, pick macOS Sequoia 15.6.1, and keep Henge open with the device plugged in. Tahoe 26.6.2 and macOS 27.2 are offered too: both install and run on an iPhone 17 Pro, though Tahoe's first setup is slow and macOS 27 is the slowest (Safari's pages may stay blank on it). Sonoma 14.6.1 and Ventura 13.6 are smaller downloads (14.1 and 12.3 GB) for devices short on storage: they install, set up, and run Safari (both tested on an iPhone 17 Pro). Monterey isn't offered yet: it installs, but its desktop never appears.
+| File | Untuk |
+|---|---|
+| `PhoneDuo.ipa` | SideStore atau AltStore, yang menandatanganinya dengan sertifikat Anda |
+| `PhoneDuo.tipa` | TrollStore |
 
-## Sharing with the Mac
+Yang dibutuhkan: iPhone dengan A14 atau lebih baru, iOS 17 ke atas, dan JIT (StikDebug, TrollStore, jailbreak, atau helper
+bawaan di iOS 26 ke atas).
 
-Do this once for each Mac: open Terminal on the Mac, then in Henge open Details and tap **Type the Set Up Command**. Press Return on the Mac, and choose Allow when macOS asks about `henge-agent` and local networks. It needs the Mac's keyboard layout to be U.S.
+## Memakai
 
-Then a Henge folder in the Mac's home folder is the same folder as Files › Henge › Shared. What you copy on the Mac is copied on the device too, and the paste button pastes from the device into the Mac.
+1. **System > JIT**: nyalakan JIT. Tanpa itu tidak ada yang bisa dijalankan.
+2. **Firmware**: pasang iOS 26.1 untuk iPhone virtual. Yang diunduh sekitar 231 MB, langsung dari Apple.
+3. **iPhones**: buat iPhone virtual, lalu tekan **Start**.
+4. Buka **System > Logs > iOS kernel** untuk melihat jalannya. Layarnya hitam, dan itu memang keadaannya sekarang.
 
-## Known limits
+## Isi aplikasi
 
-- Signing in to an Apple Account inside macOS fails with a verification error.
-- Graphics are tested on macOS's own apps, Chrome, Firefox, VS Code and Discord. Other apps may draw wrongly.
-- On macOS Sonoma, switching to a dynamic wallpaper (such as Sonoma) can stop the screen updating; opening any app brings it back. On Ventura, the Calendar icon in the Dock is missing its date.
-- For the first few minutes after you log in, macOS is busy starting up in the background, so apps open more slowly.
-- Only one Mac can start per launch. Quit Henge and open it again to start another, and to start one again after restarting or shutting down macOS.
-- iPadOS keeps some keyboard shortcuts for itself, such as Command-Tab.
-- It's emulation, so it runs slower than a real Mac.
+| Tab | Isi |
+|---|---|
+| Dashboard | iPhone yang menyala atau yang berikutnya, tombol daya, keadaan perangkat |
+| Firmware | Firmware Installer dan Firmware Version Manager |
+| iPhones | Virtual iPhone Manager, Boot dan Shutdown, pengaturan tiap iPhone |
+| System | Virtual Storage Manager, Performance, GPU, JIT Management, System Logs, Feature Status |
 
-## Screenshots
+Khusus iPhone: tidak ada iPad, iPadOS, atau macOS.
 
-<table>
-  <tr>
-    <td align="center" colspan="3"><img src="Screenshots/ipad.jpg" alt="Discord on an iPad"><br><sub>iPad</sub></td>
-  </tr>
-  <tr>
-    <td align="center" width="33%"><img src="Screenshots/macs.png" alt="Macs"><br><sub>Macs</sub></td>
-    <td align="center" width="33%"><img src="Screenshots/trackpad.png" alt="Trackpad"><br><sub>Trackpad</sub></td>
-    <td align="center" width="33%"><img src="Screenshots/install.png" alt="Install macOS"><br><sub>Install macOS</sub></td>
-  </tr>
-</table>
+## Dokumen
 
-<sub>Captured on a Mac: the app's own screens with sample data, at iPad and iPhone sizes, showing a frame from Henge's renderer.</sub>
+- [Laporan audit Henge](https://github.com/BxiiDN/PhoneDuo/blob/claude/confident-cerf-c9akrf/docs/AUDIT.md): arsitektur, yang dipertahankan, diganti, dan dihapus, hambatan, rencana
+- [Firmware iPhone](https://github.com/BxiiDN/PhoneDuo/blob/claude/confident-cerf-c9akrf/docs/FIRMWARE.md): isi IPSW, rantai boot, kernel, device tree, keamanan, keterbatasan
+- [Status fitur](https://github.com/BxiiDN/PhoneDuo/blob/claude/confident-cerf-c9akrf/docs/STATUS.md)
+- [Cara kerja](https://github.com/BxiiDN/PhoneDuo/blob/claude/confident-cerf-c9akrf/docs/architecture.md) · [Aplikasi](https://github.com/BxiiDN/PhoneDuo/blob/claude/confident-cerf-c9akrf/ios/README.md) · [Lisensi](https://github.com/BxiiDN/PhoneDuo/blob/claude/confident-cerf-c9akrf/docs/licensing.md) (bahasa Inggris)
 
-## Building
+## Build dan test
 
-To use Henge, install the [latest release](https://github.com/Leviidev/Henge/releases). Every change lands on `main` as it's made, so `main` can be unfinished between releases.
-
-On a Mac with Xcode 27 or later and `xcodegen`. Henge takes StikJIT, on-device pairing, libslirp and glib from a built [Husk](https://github.com/Leviidev/Husk) checkout at `~/Documents/Coding/Husk` (set `HUSK` to use another path):
+Engine dan kit bisa diuji tanpa Mac:
 
 ```bash
-ios/scripts/fetch_deps.sh
-tools/build_ios_restore.sh
-make ios-lib
-ios/scripts/package_ipa.sh
+make -j4 -C port/linux test
 ```
 
-That produces `~/Desktop/Henge.ipa`, and `package_ipa.sh --trollstore` writes `Henge.tipa`.
+```bash
+swift test --package-path kit
+```
 
-`make` builds the engine for the Mac, `build/hengevm`, and `make test` runs its tests.
+Aplikasinya dibangun di Mac, atau oleh GitHub Actions ("Build iOS app"). Caranya di [ios/README.md](https://github.com/BxiiDN/PhoneDuo/blob/claude/confident-cerf-c9akrf/ios/README.md).
 
-## Licence
+## Lisensi dan atribusi
 
-GPL-2.0-or-later. Henge compiles in usbmuxd (GPLv2 or GPLv3) and code from Husk (GPL-2.0-or-later), so the shipped binary is a combined GPL work. It cannot go on the App Store. See [docs/licensing.md](docs/licensing.md).
+GPL-2.0-or-later. Engine, perangkat virtual, dan JIT berasal dari [Henge](https://github.com/Leviidev/Henge) oleh Leviidev
+dan para kontributornya, dengan kode JIT dari [Husk](https://github.com/Leviidev/Husk). Lisensi tiap dependensi ada di
+[docs/licensing.md](https://github.com/BxiiDN/PhoneDuo/blob/claude/confident-cerf-c9akrf/docs/licensing.md).
 
-macOS and the Mac's boot ROM are Apple's and aren't part of Henge. Henge downloads both from Apple when you install.
+Firmware iOS milik Apple. Tidak ada di repo ini maupun di aplikasi; aplikasi mengunduhnya langsung dari Apple.
