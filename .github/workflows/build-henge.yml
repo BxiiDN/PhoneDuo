@@ -16,6 +16,8 @@ name: Build Henge IPA
 # Manual only (Actions tab > Build Henge IPA > Run workflow): pushes to main don't build an IPA.
 on:
   workflow_dispatch: {}
+  push:
+    paths: ["ios/**", "host/**", "core/**", "devices/**", "third_party/**", "Makefile", ".github/workflows/build-henge.yml"]
 
 env:
   HUSK: ${{ github.workspace }}/Husk
