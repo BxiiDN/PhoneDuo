@@ -18,7 +18,7 @@
 
 #include "timer.h"
 
-#define ROM_SIZE 0x00100000ull
+#define ROM_SIZE VMAPPLE_ROM_SIZE
 
 /* pvpanic (MMIO): reads give the events supported, as QEMU's default
    (panicked, crash loaded); a write reports one. */

@@ -1,7 +1,7 @@
 /* boot_probe: run real firmware code on the engine and say how far it got.
  *
  *   boot_probe --load FILE@ADDR [--load FILE@ADDR ...] --entry ADDR [--sp ADDR] [--rom FILE] [--disk F --aux F]
- *              [--seconds N] [--ram MB] [--ecid N] [--board-id N] [--installer] [--usb-socket PATH] [--save DIR | --resume DIR] [--dump-ram FILE] [--log N]
+ *              [--seconds N] [--ram MB] [--cpus N] [--ecid N] [--board-id N] [--installer] [--usb-socket PATH] [--save DIR | --resume DIR] [--dump-ram FILE] [--log N]
  *
  * Images are raw (what `phoneduo-fw extract` writes) and go into guest memory unchanged; nothing is patched. With
  * --rom the machine starts in that boot ROM as usual, otherwise CPU 0 starts at --entry as if a boot ROM had just
@@ -19,12 +19,15 @@
 #include <unistd.h>
 
 #include "dispatch.h"
+#include "gxf.h"
+#include "klog.h"
 #include "sysreg.h"
 #include "usb_host.h"
 #include "vmapple.h"
 
 static HvMachine m;
-static HvCpu cpus[1];
+static HvCpu cpus[HV_MAX_CPUS];
+static int ncpus = 1;
 static HvVmapple board = {.ram_fd = -1};
 static int seconds = 20;
 static _Atomic int finished;
@@ -161,6 +164,19 @@ static void on_crash(int sig, siginfo_t *info, void *ctx) {
     _exit(3);
 }
 
+static void crash_setup(void) { /* on every thread that runs guest code: its SP is the guest's */
+    stack_t ss = {.ss_sp = malloc(1 << 16), .ss_size = 1 << 16};
+    sigaltstack(&ss, NULL);
+    struct sigaction crash = {.sa_flags = SA_SIGINFO | SA_ONSTACK};
+    crash.sa_sigaction = on_crash;
+    sigaction(SIGILL, &crash, NULL), sigaction(SIGSEGV, &crash, NULL), sigaction(SIGBUS, &crash, NULL);
+}
+static void *secondary(void *cpu) { /* waits in hv_run until the guest turns it on */
+    crash_setup();
+    hv_run(cpu);
+    return NULL;
+}
+
 int main(int argc, char **argv) {
     const char *loads[16], *rom = NULL, *disk_path = NULL, *aux_path = NULL;
     int nloads = 0, installer = 0, log = 0;
@@ -181,18 +197,20 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--usb-socket")) usb_path = v, installer = 1;
         else if (!strcmp(a, "--save")) save_dir = v;
         else if (!strcmp(a, "--resume")) resume_dir = v;
+        else if (!strcmp(a, "--cpus")) ncpus = atoi(v);
         else if (!strcmp(a, "--dump-ram")) dump_path = v;
         else if (!strcmp(a, "--log")) log = atoi(v);
         else return fprintf(stderr, "boot_probe: unknown option %s\n", a), 2;
         i++;
     }
+    if (ncpus < 1 || ncpus > HV_MAX_CPUS || (ncpus > 1 && (save_dir || resume_dir))) return fprintf(stderr, "boot_probe: --cpus is 1 to %d, and 1 with --save and --resume\n", HV_MAX_CPUS), 2;
     if (!rom && !entry && !resume_dir) return fprintf(stderr, "usage: boot_probe --load FILE@ADDR --entry ADDR | --rom FILE\n"), 2;
     static HvDisk disk = {.fd = -1, .wfd = -1}, aux = {.fd = -1, .wfd = -1};
     if ((disk_path && hv_disk_open(&disk, disk_path, 0, 0)) || (aux_path && hv_disk_open(&aux, aux_path, 0, 0)))
         return perror("boot_probe: disk"), 1;
     if (hv_machine_init(&m, (size_t)256 << 20) != 0) return fprintf(stderr, "boot_probe: no JIT memory\n"), 1;
     m.log = log;
-    HvCfgParams cfg = {.nr_cpus = 1, .ecid = ecid, .seed = 1, .board_id = (uint32_t)board_id};
+    HvCfgParams cfg = {.nr_cpus = (uint32_t)ncpus, .ecid = ecid, .seed = 1, .board_id = (uint32_t)board_id};
     if (installer) cfg.run_installer1 = cfg.run_installer2 = 1;
     const uint8_t mac[6] = {0x02, 0x50, 0x44, 0, 0, 1};
     if (hv_vmapple_create(&board, &m, cpus, ram_mb << 20, disk_path ? &disk : NULL, aux_path ? &aux : NULL, &cfg, mac) != 0)
@@ -210,15 +228,13 @@ int main(int argc, char **argv) {
     if (usb_path && board.vusb) pthread_create(&u, NULL, usb_server, NULL);
     else if (installer && board.vusb) hv_usb_probe_start(board.vusb); /* read the descriptors, as a restoring host would first */
     pthread_create(&w, NULL, watchdog, NULL);
-    static uint8_t crash_stack[1 << 16]; /* translated code runs with SP set to the guest's */
-    stack_t ss = {.ss_sp = crash_stack, .ss_size = sizeof crash_stack};
-    sigaltstack(&ss, NULL);
-    struct sigaction crash = {.sa_flags = SA_SIGINFO | SA_ONSTACK};
-    crash.sa_sigaction = on_crash;
-    sigaction(SIGILL, &crash, NULL), sigaction(SIGSEGV, &crash, NULL), sigaction(SIGBUS, &crash, NULL);
+    pthread_t others[HV_MAX_CPUS];
+    for (int i = 1; i < ncpus; i++) pthread_create(&others[i], NULL, secondary, &cpus[i]);
+    crash_setup();
     int r = hv_run(&cpus[0]);
     finished = 1;
     pthread_join(w, NULL);
+    for (int i = 1; i < ncpus; i++) pthread_join(others[i], NULL);
     HvCpu *c = &cpus[0];
     fflush(stdout);
     fprintf(stderr, "\nboot_probe: stopped (exit %d, halt %d) after %llu blocks\n", r, (int)c->halted, (unsigned long long)c->icount);
@@ -226,6 +242,22 @@ int main(int argc, char **argv) {
     fprintf(stderr, "  sctlr %llx vbar %llx esr %llx elr %llx far %llx\n", (unsigned long long)c->sctlr_el1, (unsigned long long)c->vbar_el1,
             (unsigned long long)c->esr_el1, (unsigned long long)c->elr_el1, (unsigned long long)c->far_el1);
     for (int i = 0; i < 30; i++) fprintf(stderr, "  x%-2d %016llx%s", i, (unsigned long long)c->x[i], i % 4 == 3 ? "\n" : "");
+    fprintf(stderr, "\n");
+    for (int i = 0; i < ncpus && m.gxf; i++) {
+        const uint64_t *g = cpus[i].apl6;
+        fprintf(stderr, "  cpu %d guarded: vbar %llx esr %llx elr %llx far %llx spsr %llx enter %llx config %llx sprr %llx, el1 sctlr %llx spsel %u\n", i,
+                (unsigned long long)g[HV_VBAR_GL1], (unsigned long long)g[HV_ESR_GL1], (unsigned long long)g[HV_ELR_GL1],
+                (unsigned long long)g[HV_FAR_GL1], (unsigned long long)g[HV_SPSR_GL1], (unsigned long long)g[HV_GXF_ENTER],
+                (unsigned long long)g[HV_GXF_CONFIG], (unsigned long long)g[HV_SPRR_CONFIG], (unsigned long long)cpus[i].sctlr_el1, cpus[i].spsel);
+    }
+    for (int i = 1; i < ncpus; i++)
+        fprintf(stderr, "  cpu %d: %s pc %016llx el%u gl%u sp %016llx lr %016llx esr %llx elr %llx far %llx, %llu blocks\n", i, cpus[i].off ? "off" : "on",
+                (unsigned long long)cpus[i].pc, cpus[i].el, cpus[i].gl, (unsigned long long)cpus[i].sp, (unsigned long long)cpus[i].x[30],
+                (unsigned long long)cpus[i].esr_el1, (unsigned long long)cpus[i].elr_el1, (unsigned long long)cpus[i].far_el1, (unsigned long long)cpus[i].icount);
+    static char text[1 << 20];
+    HvKlog k = {.ram = board.ram, .ram_base = VMAPPLE_MEM, .ram_size = board.ram_size};
+    for (int i = 0; i < 16 && !hv_klog_read(&k, c->ttbr1_el1, c->tcr_el1, text, sizeof text); i++) {}
+    if (text[0]) fprintf(stderr, "\n---- the kernel's log ----\n%s\n----\n", text);
     if (dump_path) { /* all of guest memory, for a look with other tools */
         FILE *f = fopen(dump_path, "wb");
         if (!f || write_ram(f) != 0 || fclose(f) != 0) perror(dump_path);

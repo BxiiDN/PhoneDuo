@@ -200,6 +200,9 @@ static uint64_t psci(HvCpu *cpu, uint64_t fn) {
         t->mpidr = mpidr;
         t->pc = entry;
         t->x[0] = context;
+        /* CPACR_EL1's reset value is up to the machine. The SPTM uses SIMD registers on a CPU it has just been given,
+           before anything sets this, so on the iPhone boards they start usable. */
+        if (t->m->gxf) t->cpacr_el1 = 3u << 20;
         t->parked_off = 1;
         __atomic_store_n(&t->off, 0, __ATOMIC_RELEASE);
         pcs->wake_pending = 1;

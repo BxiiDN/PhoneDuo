@@ -11,7 +11,7 @@ public enum VirtualBoard {
 /// What an IPSW is, and how far a virtual iPhone gets with it. Made from the image's own manifest.
 public struct FirmwareReport: Equatable, Sendable {
     public enum Verdict: Equatable, Sendable {
-        /// Apple's virtual iPhone: its restore system starts (kernel and launchd run).
+        /// Apple's virtual iPhone: its restore system starts (kernel, launchd and the restore service run).
         case startsRestoreSystem
         /// Made for the virtual iPhone, but Apple's signing server refuses it.
         case notSigned
@@ -41,7 +41,7 @@ public struct FirmwareReport: Equatable, Sendable {
         } else if virtual.contains(where: { $0.boardID == VirtualBoard.vresearch101 }) {
             verdict = .startsRestoreSystem
             reasons = ["It is made for Apple's virtual iPhone, and Apple signs it for a virtual machine.",
-                       "What has been seen to work: iBoot, the page table monitor, the kernel and launchd in the restore system. Installing iOS onto the virtual disk has not."]
+                       "What has been seen to work: iBoot, the page table monitor, the kernel, launchd and the restore service. Installing iOS onto the virtual disk has not."]
         } else if !virtual.isEmpty {
             verdict = .notSigned
             reasons = ["It is made for Apple's virtual iPhone, but Apple's signing server answers that the device isn't eligible (status 94)."]

@@ -22,6 +22,7 @@
 
 /* The virtual Mac: QEMU's vmapple memory map and interrupt numbers (hw/vmapple/vmapple.c). */
 #define VMAPPLE_FIRMWARE   0x00100000ull /* 1 MB: the boot ROM */
+#define VMAPPLE_ROM_SIZE 0x00100000ull
 #define VMAPPLE_CONFIG     0x00400000ull
 #define VMAPPLE_GIC_DIST   0x10000000ull
 #define VMAPPLE_GIC_REDIST 0x10010000ull

@@ -20,7 +20,7 @@ public struct Firmware: Identifiable, Hashable, Sendable {
         Firmware(id: "23B85", name: "iOS 26.1 restore system", device: "Virtual research iPhone (iPhone99,11, vresearch101)",
                  url: URL(string: "https://updates.cdn-apple.com/private-cloud-compute/399b664dd623358c3de118ffc114e42dcd51c9309e751d43bc949b98f4e31349")!,
                  bytes: 935_422_803, use: .start,
-                 note: "Apple's firmware for its own virtual iPhone. The kernel and launchd start; there is no Home Screen in it."),
+                 note: "Apple's firmware for its own virtual iPhone. The kernel, launchd and the restore service start; there is no Home Screen in it."),
         Firmware(id: "24C101", name: "iOS 27.3.1", device: "iPhone Duo (iPhone19,4)",
                  url: URL(string: "https://updates.cdn-apple.com/2026FallFCS/846e696e-ebd5-4bd7-8099-b33c9361b3a7/iPhone19,4_27.3.1_24C101_Restore.ipsw")!,
                  bytes: 14_257_948_877, use: .inspectOnly,

@@ -1,0 +1,100 @@
+# Builds PhoneDuo.ipa on a GitHub-hosted Mac, and runs the engine's tests that need one. Free on a public repository.
+#
+# The IPA has an ad-hoc signature only (package_ipa.sh): SideStore or AltStore signs it again with your certificate when
+# it installs it, and keeps the entitlements that certificate allows. No Apple firmware is in it: package_ipa.sh refuses.
+name: Build iOS app
+
+on:
+  workflow_dispatch: {}
+  push:
+    paths: ["ios/**", "kit/**", "host/**", "core/**", "devices/**", "tests/**", "Makefile", ".github/workflows/build-ios.yml"]
+
+permissions:
+  contents: read
+
+env:
+  HUSK: ${{ github.workspace }}/Husk
+  # The Makefile takes its slirp headers from here; HUSK is only read by ios/scripts/fetch_deps.sh.
+  IOS_DEPS: ${{ github.workspace }}/Husk/build/ios-arm64/sysroot
+
+jobs:
+  # The engine as it runs on Apple's own kernel: MAP_JIT, Metal, and the app's bridge through whole power cycles.
+  engine:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install libslirp pkg-config
+      - run: make -j3 test
+      - run: make test-vm-lifecycle
+
+  app:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: PhoneDuo
+
+      # Prebuilt pieces come from a built Husk checkout, as for Henge: StikJIT.xcframework (in Husk's repository), the
+      # pairing library (scripts/build_rppairing_ios.sh), and libslirp with glib (scripts/build_ios.sh).
+      - uses: actions/checkout@v4
+        with:
+          repository: Leviidev/Husk
+          path: Husk
+
+      - uses: actions/cache@v4
+        with:
+          path: |
+            Husk/third_party/build
+            Husk/build
+          key: husk-ios-arm64-${{ hashFiles('Husk/scripts/build_ios.sh', 'Husk/scripts/fetch_sources.sh') }}
+
+      - name: Install the build tools
+        run: |
+          set -euxo pipefail
+          brew install xcodegen meson ninja pkg-config
+          rustup target add aarch64-apple-ios || {
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+            rustup target add aarch64-apple-ios
+          }
+
+      - name: Fetch Husk's third-party sources
+        working-directory: Husk
+        run: bash scripts/fetch_sources.sh
+
+      - name: Build libslirp and glib for iOS
+        working-directory: Husk
+        run: bash scripts/build_ios.sh libffi glib libslirp
+
+      - name: Build the on-device pairing library
+        working-directory: Husk
+        run: bash scripts/build_rppairing_ios.sh
+
+      - name: Copy them in
+        working-directory: PhoneDuo
+        run: zsh ios/scripts/fetch_deps.sh
+
+      - name: Build the engine
+        working-directory: PhoneDuo
+        run: make -j3 ios-lib
+
+      - name: Package PhoneDuo.ipa
+        working-directory: PhoneDuo
+        run: zsh ios/scripts/package_ipa.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneDuo-ipa-${{ github.sha }}
+          path: /Users/runner/Desktop/PhoneDuo.ipa
+          if-no-files-found: error
+
+      - name: Package PhoneDuo.tipa
+        working-directory: PhoneDuo
+        run: zsh ios/scripts/package_ipa.sh --trollstore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneDuo-tipa-${{ github.sha }}
+          path: /Users/runner/Desktop/PhoneDuo.tipa
+          if-no-files-found: error

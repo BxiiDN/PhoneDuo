@@ -21,10 +21,7 @@
 
 #include "audio_mac.h"
 #include "dispatch.h"
-#include "dt_fixup.h"
-#include "legacy_vmm.h"
 #include "net_slirp.h"
-#include "platform.h"
 #include "sysreg.h"
 
 static HvMachine m;
@@ -43,7 +40,6 @@ static int machine_created, signals_installed;
 static uint64_t boot_args_offset;
 static double boot_last_scan;
 static int net_on;
-static int dt_fixup_on;
 static void (*extra_poll)(void);
 static void (*exit_cb)(int);
 static pthread_t secondary_threads[HV_MAX_CPUS], kicker;
@@ -132,14 +128,6 @@ const char *hv_vm_reason_name(int r) {
 /* Host-side device work on CPU 0's thread each tick. */
 static void board_poll(void) {
     if (extra_poll) extra_poll();
-    if (dt_fixup_on) {
-        /* The identity scan runs on its own thread (dt_fixup.c). Once the guest's
-           GPU has drawn, the kernel has the tree in its registry: stop. */
-        if (hv_vm_gpu_frames() > 0) {
-            hv_dt_fixup_stop();
-            dt_fixup_on = 0;
-        }
-    }
     if (net_on) hv_net_poll();
 }
 
@@ -260,7 +248,7 @@ int hv_vm_create(const HvVmConfig *c, char *err, size_t errlen) {
         pthread_join(primary_thread, NULL);
         primary_started = 0;
     }
-    if (!c->rom || !c->disk || !c->aux) return fail(err, errlen, "The ROM, disk and auxiliary storage are all needed.");
+    if (!c->boot || !c->disk || !c->aux) return fail(err, errlen, "The first boot stage, disk and auxiliary storage are all needed.");
     machine_created = 1;
     struct sigaction ill = {.sa_flags = SA_SIGINFO | SA_ONSTACK};
     ill.sa_sigaction = on_ill;
@@ -282,47 +270,25 @@ int hv_vm_create(const HvVmConfig *c, char *err, size_t errlen) {
     if (getenv("HV_SLOW_MEM")) m.slow_mem = 1; /* debugging: every load and store through the helper */
     ncpus = c->ncpus < 1 ? 1 : c->ncpus > HV_MAX_CPUS ? HV_MAX_CPUS : c->ncpus;
     m.big_lock_on = ncpus > 1 && getenv("HV_BIG_LOCK"); /* debugging: one CPU in guest code at a time */
-    uint8_t mac[6];
-    if (c->has_mac_en0) memcpy(mac, c->mac_en0, 6);
-    else hv_platform_mac_from_ecid(c->ecid, mac);
-    HvPlatformId id;
-    hv_platform_from_ecid(&id, c->ecid, mac, c->serial);
-    if (c->model && *c->model) hv_platform_model(&id, c->model);
-    if (c->product_name && *c->product_name)
-        snprintf(id.product_name, sizeof id.product_name, "%s", c->product_name);
-    if (c->soc_name && *c->soc_name)
-        snprintf(id.soc_name, sizeof id.soc_name, "%s", c->soc_name);
-    if (c->mlb && hv_platform_mlb_valid(c->mlb) && strncmp(c->mlb, id.serial, 5) == 0)
-        snprintf(id.mlb, sizeof id.mlb, "%s", c->mlb);
-    HvCfgParams cfg = {.nr_cpus = (uint32_t)ncpus, .ecid = c->ecid, .seed = c->seed,
-                       .serial = id.serial, .model = id.model, .mlb = id.mlb, .soc_name = id.soc_name};
-    memcpy(cfg.mac_en0, mac, 6);
-    if (c->has_mac_en0) {
-        memcpy(cfg.mac_en1, mac, 6);
-        cfg.mac_en1[5] = (uint8_t)(mac[5] + 1);
-        memcpy(cfg.mac_wifi0, mac, 6);
-        cfg.mac_wifi0[5] = (uint8_t)(mac[5] + 2);
-        memcpy(cfg.mac_bt0, mac, 6);
-        cfg.mac_bt0[5] = (uint8_t)(mac[5] + 3);
-    }
-    if (c->installer) cfg.run_installer1 = cfg.run_installer2 = 1;
-    if (getenv("HV_RUN_INSTALLER")) { /* experiment: "a,b" for the two installer words */
-        unsigned a = 0, b2 = 0;
-        sscanf(getenv("HV_RUN_INSTALLER"), "%u,%u", &a, &b2);
-        cfg.run_installer1 = a, cfg.run_installer2 = b2;
-    }
+    /* A locally administered address, the same each time for one machine. */
+    uint64_t h = (c->ecid ^ 0x4d41430000000000ull) * 0x9e3779b97f4a7c15ull;
+    uint8_t mac[6] = {0x02, (uint8_t)(h >> 56), (uint8_t)(h >> 48), (uint8_t)(h >> 40), (uint8_t)(h >> 32), (uint8_t)(h >> 24)};
+    HvCfgParams cfg = {.nr_cpus = (uint32_t)ncpus, .ecid = c->ecid, .seed = c->seed, .board_id = c->board_id,
+                       .run_installer1 = c->usb_port, .run_installer2 = c->usb_port};
     if (hv_vmapple_create(&board, &m, cpus, (c->ram_mb ? c->ram_mb : 2048) << 20, &disk, &aux, &cfg, mac) != 0)
         return fail(err, errlen, "Cannot build the machine (not enough memory for the guest's RAM?).");
-    if (hv_vmapple_load_rom(&board, c->rom) != 0) return fail(err, errlen, "Cannot read the ROM (AVPBooter.vmapple2.bin).");
     hv_vmapple_reset_cpu(&board);
-    int account_compat = c->account_compat && !c->installer;
-    if (getenv("HV_ACCOUNT_COMPAT")) account_compat = !c->installer; /* bring-up and tests */
-    if (account_compat) hv_legacy_vmm_configure(&m);
-    hv_dt_fixup_set_identity(c->installer ? NULL : &id);
-    dt_fixup_on = !c->installer && hv_dt_fixup_start(board.ram, board.ram_size, VMAPPLE_MEM,
-                                                     c->product_name && *c->product_name ? c->product_name : id.product_name,
-                                                     c->model_id && *c->model_id ? c->model_id : id.model);
-    if (dt_fixup_on) hv_dt_fixup_run();
+    if (c->boot_address) { /* as if the boot ROM had just loaded it and jumped there */
+        if (c->boot_address < VMAPPLE_MEM || c->boot_address - VMAPPLE_MEM >= board.ram_size ||
+            c->boot_len > board.ram_size - (c->boot_address - VMAPPLE_MEM))
+            return fail(err, errlen, "The first boot stage does not fit in the guest's memory.");
+        memcpy(board.ram + (c->boot_address - VMAPPLE_MEM), c->boot, c->boot_len);
+        cpus[0].pc = c->boot_address;
+        cpus[0].sp = c->boot_stack;
+    } else {
+        if (c->boot_len > VMAPPLE_ROM_SIZE) return fail(err, errlen, "The boot ROM is too big.");
+        memcpy(board.rom, c->boot, c->boot_len);
+    }
     if (board.net && !c->no_net) {
         if (hv_net_attach(&m, board.net) != 0) fprintf(stderr, "hengevm: user-mode network unavailable\n");
         else net_on = 1;
@@ -357,10 +323,6 @@ void hv_vm_destroy(void) {
     hv_net_detach();
     net_on = 0;
     hv_audio_detach();
-    /* The identity scan reads guest RAM from its own thread: it must be gone
-       before the RAM is, even when the guest never drew a frame to stop it. */
-    hv_dt_fixup_join();
-    dt_fixup_on = 0;
     hv_vmapple_destroy(&board);
     hv_disk_close(&disk);
     hv_disk_close(&aux);
@@ -457,15 +419,6 @@ void hv_vm_link_flap(void) {
             fprintf(stderr, "hengevm: network link up\n");
         });
     });
-}
-
-int hv_vm_disk_identity(char *out, size_t n) {
-    struct stat a, b;
-    if (disk.fd < 0 || aux.fd < 0 || fstat(disk.fd, &a) != 0 || fstat(aux.fd, &b) != 0) return -1;
-    snprintf(out, n, "disk %llu %lld %ld.%09ld aux %llu %lld %ld.%09ld", (unsigned long long)a.st_ino, (long long)a.st_size,
-             (long)a.st_mtimespec.tv_sec, (long)a.st_mtimespec.tv_nsec, (unsigned long long)b.st_ino, (long long)b.st_size,
-             (long)b.st_mtimespec.tv_sec, (long)b.st_mtimespec.tv_nsec);
-    return 0;
 }
 
 void hv_vm_flush_disks(void) {

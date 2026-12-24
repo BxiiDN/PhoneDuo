@@ -18,13 +18,13 @@ LDFLAGS := -fuse-ld=lld -lpthread
 HDRS := $(wildcard $(R)/core/*.h $(R)/host/*.h $(R)/devices/*.h $(R)/tests/*.h $(R)/port/linux/*.h $(R)/port/linux/include/*/*.h)
 
 CORE := $(patsubst $(R)/core/%.c,$(B)/%.o,$(wildcard $(R)/core/*.c))
-HOST := $(addprefix $(B)/,jit_region.o disk.o legacy_vmm.o legacy_vmm_policy.o enter.o)
+HOST := $(addprefix $(B)/,jit_region.o disk.o klog.o enter.o)
 # metallib.c and the Metal replay need Apple's GPU libraries.
 DEV := $(patsubst $(R)/devices/%.c,$(B)/%.o,$(filter-out %/metallib.c,$(wildcard $(R)/devices/*.c)))
 SHIM := $(B)/shims.o $(patsubst %,$(B)/mbed_%.o,aes aesce platform platform_util constant_time)
 ENGINE := $(CORE) $(HOST) $(SHIM)
 
-PLAIN := classify jit_region operands mmu shutdown dt_fixup platform serial legacy_vmm pvg_hash vphone gxf
+PLAIN := classify jit_region operands mmu shutdown serial pvg_hash vphone gxf klog
 BLOCK := jit mem exc devices
 TESTS := $(addprefix test_,$(PLAIN) $(BLOCK))
 
@@ -67,7 +67,7 @@ $(B)/test_classify: $(R)/tests/test_classify.c $(B)/classify_cases.o $(ENGINE)
 	$(CC) $(CFLAGS) $^ $(LDFLAGS) -o $@
 $(B)/test_operands: $(R)/tests/test_operands.c $(B)/operand_cases.o $(ENGINE)
 	$(CC) $(CFLAGS) $^ $(LDFLAGS) -o $@
-$(B)/test_%: $(R)/tests/test_%.c $(ENGINE) $(DEV) $(B)/dt_fixup.o
+$(B)/test_%: $(R)/tests/test_%.c $(ENGINE) $(DEV)
 	$(CC) $(CFLAGS) $^ $(LDFLAGS) -o $@
 
 # Runs real firmware code on the engine and reports how far it got (tools/boot_probe.c).
