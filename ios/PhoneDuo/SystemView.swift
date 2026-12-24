@@ -278,7 +278,7 @@ struct StatusView: View {
                     ForEach(Feature.all.filter { $0.area == area }) { f in Row(f.name, detail: f.evidence) { StatusBadge(status: f.status) } }
                 }
             }
-            Note("Tested means automated tests or a real run showed it, where the note says. Implemented means it is written and compiles, and hasn't been run where it is meant to run.")
+            Note("Tested means automated tests or a real run showed it, where the note says. Implemented means it is written, and hasn't been run where it is meant to run.")
         }
         .navigationBarTitleDisplayMode(.inline)
     }

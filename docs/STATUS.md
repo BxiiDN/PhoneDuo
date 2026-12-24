@@ -5,7 +5,7 @@ Lima status dipakai di seluruh proyek, dengan arti yang tetap:
 | Status | Arti |
 |---|---|
 | **tested** | Terbukti jalan lewat test otomatis atau uji nyata. Kolom bukti menyebut yang mana dan di mana. |
-| **implemented** | Kodenya ada dan terkompilasi, tetapi belum dijalankan di tempat seharusnya (iPhone fisik). |
+| **implemented** | Kodenya ada, tetapi belum dijalankan di tempat seharusnya (iPhone fisik). |
 | **experimental** | Jalan sebagian, atau hasilnya belum pasti. |
 | **blocked** | Tidak bisa dikerjakan sekarang karena hal di luar kode proyek ini, atau jauh di luar jangkauannya. |
 | **not implemented** | Belum dibuat. |
@@ -14,6 +14,11 @@ Daftar yang sama tampil di aplikasi (System > Feature status, `kit/Sources/Phone
 `StoreTests` gagal kalau tabel di bawah dan daftar itu berbeda.
 
 **Belum ada satu pun yang dijalankan di iPhone fisik.** Semua uji boot dilakukan di Linux (qemu-user, tanpa layar).
+
+**Aplikasinya belum pernah dikompilasi dengan Xcode.** Workflow "Build iOS app" sudah siap, tetapi per 24 Desember 2026
+GitHub belum memberinya runner macOS. Yang sudah diperiksa: kit terkompilasi dan teruji di Linux, engine terkompilasi dan
+teruji di Linux, dan layar-layar baru lolos cek tipe terhadap SwiftUI tiruan. Itu mengurangi risiko salah ketik, bukan
+pengganti build sungguhan. Hapus paragraf ini setelah build itu hijau.
 
 ## Engine
 

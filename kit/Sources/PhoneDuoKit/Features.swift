@@ -3,7 +3,7 @@ import Foundation
 /// What works, said once: the app's status screen shows this list, and a test holds docs/STATUS.md to it.
 public struct Feature: Identifiable, Equatable, Sendable {
     public enum Status: String, CaseIterable, Sendable {
-        /// Written and compiled. Not yet run where it is meant to run.
+        /// Written. Not yet run where it is meant to run.
         case implemented
         /// Seen to work, by automated tests or a real run; `evidence` says which and where.
         case tested
