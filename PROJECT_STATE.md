@@ -76,10 +76,18 @@ lebih dulu, GPU belakangan.** Jangan menganggap SEP virtual penuh sebagai satu-s
    keputusan arsitektur.** Ini potongan terbesar: userland iPhone asli (SpringBoard) dibuat untuk SoC t8030,
    bukan papan vmapple, jadi tanpa model mesin ini SpringBoard tidak akan jalan.
    - ✅ **AIC v1** (`devices/aic.{c,h}`): interrupt controller Apple (pengganti GIC di SoC A7–A13). Subset
-     register (INFO/EVENT/MASK/SW/HW_STATE/IPI) + dispatch IRQ terendah tak-ter-mask + menggerakkan
+     register (INFO/CONFIG/EVENT/MASK/SW/HW_STATE/IPI) + dispatch IRQ terendah tak-ter-mask + menggerakkan
      `percpu[].irq_line`. Layout dari referensi publik (driver kernel `irq-apple-aic` + qemu-t8030, tingkat
-     antarmuka), bukan firmware Apple. 16 pemeriksaan di `test_devices`. **Mandiri, belum terpasang ke board,
+     antarmuka), bukan firmware Apple. 20 pemeriksaan di `test_devices`. **Mandiri, belum terpasang ke board,
      belum digerakkan tamu** — benar hanya sejauh unit tesnya.
+     - **Audit vs referensi (selesai):** offset dikonfirmasi cocok (EVENT 0x2004, SW_SET 0x4000, MASK_SET
+       0x4100, HW_STATE/INT_RO 0x4200, TARGET_CPU 0x3000, AIC_MAX_IRQ 0x400). Diperbaiki: (a) **auto-mask saat
+       baca AIC_EVENT** ("reading the interrupt reason automatically acknowledges and masks the IRQ"); (b)
+       nomor event **IPI = OTHER(1)**, nama `IPI_SEND`/`IPI_ACK`. Dikonfirmasi benar: AIC v1 menggerakkan
+       **IRQ saja** — FIQ (timer generik, fast-IPI) lewat sysreg CPU, bukan AIC.
+     - **Belum diimplementasi (dicatat):** tampilan per-CPU di 0x5000+ (stride 0x80), `IPI_DEFER`, multi-die
+       (field DIE [31:24], di sini selalu 0), penegakan `AIC_CONFIG`/`GLBCFG.IEN`, dan jalur fast-IPI sysreg.
+       Tidak diperlukan untuk satu CPU tanpa tamu; ditambah saat board/tamu menuntutnya.
    - ⬜ Berikutnya: peta memori t8030, rantai boot (iBoot/kernelcache + device tree), timer/WDT, lalu papan.
 3. Membawa userland iOS asli milik pengguna + XNU sumber terbuka yang ditambal; SEP distub secukupnya.
 4. IOMobileFramebuffer (jalur software render) → sambungkan ke scanout langkah 1 → melihat piksel.

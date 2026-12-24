@@ -671,6 +671,7 @@ static void test_aic(void) {
     HvAic *d = hv_aic_create(&m, base, 64);
     check("aic created", d != NULL, 1);
     if (!d) return;
+    uint32_t irq5 = ((uint32_t)HV_AIC_EVT_IRQ << 16) | 5;
     check("aic revision", rd32(base + HV_AIC_REVISION), 1);
     check("aic info = nr_irqs", rd32(base + HV_AIC_INFO), 64);
     /* Everything masked at reset: a hardware line asserts but AIC_EVENT shows nothing. */
@@ -678,32 +679,41 @@ static void test_aic(void) {
     check("hw state reflects line 5", rd32(base + HV_AIC_HW_STATE), 1u << 5);
     check("masked -> no event", rd32(base + HV_AIC_EVENT), HV_AIC_EVT_NONE);
     check("masked -> cpu irq line low", (uint64_t)m.percpu[0].irq_line, 0);
-    /* Unmask 5: it dispatches, and the CPU line rises. */
+    /* Unmask 5: it becomes pending; the CPU line rises. */
     wr32(base + HV_AIC_MASK_CLR, 1u << 5);
-    check("unmasked 5 dispatches", rd32(base + HV_AIC_EVENT), ((uint32_t)HV_AIC_EVT_HW << 16) | 5);
-    check("C event API agrees", (uint64_t)hv_aic_event(d), ((uint32_t)HV_AIC_EVT_HW << 16) | 5);
     check("cpu irq line high", (uint64_t)m.percpu[0].irq_line, 1);
-    /* The handler masks 5 while servicing: AIC_EVENT stops returning it. */
-    wr32(base + HV_AIC_MASK_SET, 1u << 5);
-    check("masked again -> no event", rd32(base + HV_AIC_EVENT), HV_AIC_EVT_NONE);
-    check("cpu irq line low again", (uint64_t)m.percpu[0].irq_line, 0);
+    /* The peek API shows it without acknowledging -- twice, no side effect. */
+    check("peek sees 5", (uint64_t)hv_aic_event(d), irq5);
+    check("peek again unchanged", (uint64_t)hv_aic_event(d), irq5);
+    /* Reading AIC_EVENT returns 5 and auto-masks it: a second read shows nothing. */
+    check("event returns 5", rd32(base + HV_AIC_EVENT), irq5);
+    check("event auto-masked 5", rd32(base + HV_AIC_EVENT), HV_AIC_EVT_NONE);
+    check("line low after auto-ack", (uint64_t)m.percpu[0].irq_line, 0);
+    /* EOI unmasks; line 5 is still asserted, so it re-fires. */
+    wr32(base + HV_AIC_MASK_CLR, 1u << 5);
+    check("re-fires after EOI", rd32(base + HV_AIC_EVENT), irq5);
     /* Two lines pending and unmasked: the lower number wins. */
     hv_aic_set_irq(d, 3, 1);
     wr32(base + HV_AIC_MASK_CLR, (1u << 5) | (1u << 3));
-    check("lowest pending wins", rd32(base + HV_AIC_EVENT), ((uint32_t)HV_AIC_EVT_HW << 16) | 3);
+    check("lowest pending wins", (uint64_t)hv_aic_event(d), ((uint32_t)HV_AIC_EVT_IRQ << 16) | 3);
     /* A software-set interrupt behaves like a hardware one. */
     hv_aic_set_irq(d, 3, 0);
     hv_aic_set_irq(d, 5, 0);
     wr32(base + HV_AIC_SW_SET, 1u << 10);
     wr32(base + HV_AIC_MASK_CLR, 1u << 10);
-    check("sw-set dispatches", rd32(base + HV_AIC_EVENT), ((uint32_t)HV_AIC_EVT_HW << 16) | 10);
+    check("sw-set dispatches", rd32(base + HV_AIC_EVENT), ((uint32_t)HV_AIC_EVT_IRQ << 16) | 10);
     wr32(base + HV_AIC_SW_CLR, 1u << 10);
-    check("sw-clear removes it", rd32(base + HV_AIC_EVENT), HV_AIC_EVT_NONE);
-    /* An IPI shows as its own event type (reset-unmasked). */
-    wr32(base + HV_AIC_IPI_SET, 1u);
-    check("ipi dispatches", rd32(base + HV_AIC_EVENT), (uint32_t)HV_AIC_EVT_IPI << 16);
-    wr32(base + HV_AIC_IPI_CLR, 1u);
-    check("ipi cleared", rd32(base + HV_AIC_EVENT), HV_AIC_EVT_NONE);
+    wr32(base + HV_AIC_MASK_CLR, 1u << 10);
+    check("sw-clear removes it", (uint64_t)hv_aic_event(d), HV_AIC_EVT_NONE);
+    /* An IPI shows as its own event type and number (OTHER); reset-masked, so unmask. */
+    wr32(base + HV_AIC_IPI_MASK_CLR, HV_AIC_IPI_OTHER);
+    wr32(base + HV_AIC_IPI_SEND, HV_AIC_IPI_OTHER);
+    check("ipi peek", (uint64_t)hv_aic_event(d), ((uint32_t)HV_AIC_EVT_IPI << 16) | HV_AIC_IPI_OTHER);
+    check("ipi dispatches", rd32(base + HV_AIC_EVENT), ((uint32_t)HV_AIC_EVT_IPI << 16) | HV_AIC_IPI_OTHER);
+    check("ipi auto-masked", rd32(base + HV_AIC_EVENT), HV_AIC_EVT_NONE);
+    wr32(base + HV_AIC_IPI_ACK, HV_AIC_IPI_OTHER);
+    wr32(base + HV_AIC_IPI_MASK_CLR, HV_AIC_IPI_OTHER);
+    check("ipi cleared", (uint64_t)hv_aic_event(d), HV_AIC_EVT_NONE);
     /* d stays registered on the machine (no remove-mmio); the process exits after. */
 }
 

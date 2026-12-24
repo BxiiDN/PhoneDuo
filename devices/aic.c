@@ -13,14 +13,31 @@ static int next_irq(HvAic *d) {
     return -1;
 }
 
-static int ipi_ready(HvAic *d) { return d->ipi && !(d->ipi_mask & 1); }
+static int ipi_ready(HvAic *d) { return (d->ipi & 1) && !(d->ipi_mask & 1); }
 
-/* Must hold the lock. */
+/* Peek, lock held: what AIC_EVENT would return, with no side effect. Hardware IRQs
+   win over IPIs, and among IRQs the lowest number wins (the reference prioritises by
+   number). */
 static uint32_t event_locked(HvAic *d) {
     int i = next_irq(d);
-    if (i >= 0) return ((uint32_t)HV_AIC_EVT_HW << 16) | (uint32_t)i;
-    if (ipi_ready(d)) return (uint32_t)HV_AIC_EVT_IPI << 16;
+    if (i >= 0) return ((uint32_t)HV_AIC_EVT_IRQ << 16) | (uint32_t)i;
+    if (ipi_ready(d)) return ((uint32_t)HV_AIC_EVT_IPI << 16) | HV_AIC_IPI_OTHER;
     return HV_AIC_EVT_NONE;
+}
+
+/* The AIC_EVENT MMIO read, lock held: like the peek, but it auto-acknowledges by
+   masking the source it returns (so it will not be returned again until EOI unmasks
+   it), then recomputes the CPU line. Mirrors the reference's auto-mask-on-ack. */
+static uint32_t event_ack_locked(HvAic *d) {
+    uint32_t e = event_locked(d);
+    uint32_t type = (e >> 16) & 0xff;
+    if (type == HV_AIC_EVT_IRQ) {
+        uint32_t i = e & 0xffff;
+        d->mask[i >> 5] |= 1u << (i & 31);
+    } else if (type == HV_AIC_EVT_IPI) {
+        d->ipi_mask |= 1u;            /* mask OTHER */
+    }
+    return e;
 }
 
 static void update_locked(HvAic *d) {
@@ -69,9 +86,10 @@ static uint64_t aic_read(void *opaque, uint64_t off, unsigned size) {
     pthread_mutex_lock(&d->mu);
     if (off == HV_AIC_REVISION) v = 1;
     else if (off == HV_AIC_INFO) v = d->nr_irqs & 0xffff;
+    else if (off == HV_AIC_CONFIG) v = d->config;
     else if (off == HV_AIC_WHOAMI) v = (uint32_t)d->cpu;
-    else if (off == HV_AIC_EVENT) v = event_locked(d);
-    else if (off == HV_AIC_IPI_SET || off == HV_AIC_IPI_CLR) v = d->ipi;
+    else if (off == HV_AIC_EVENT) { v = event_ack_locked(d); update_locked(d); }
+    else if (off == HV_AIC_IPI_SEND || off == HV_AIC_IPI_ACK) v = d->ipi;
     else if (off == HV_AIC_IPI_MASK_SET || off == HV_AIC_IPI_MASK_CLR) v = d->ipi_mask;
     else if (bank(off, HV_AIC_HW_STATE, d->nr_irqs / 32, &w)) v = d->hw[w];
     else if (bank(off, HV_AIC_SW_SET, d->nr_irqs / 32, &w)) v = d->sw[w];
@@ -86,8 +104,9 @@ static void aic_write(void *opaque, uint64_t off, uint64_t val, unsigned size) {
     (void)size;
     uint32_t w, v = (uint32_t)val;
     pthread_mutex_lock(&d->mu);
-    if (off == HV_AIC_IPI_SET) d->ipi |= v;
-    else if (off == HV_AIC_IPI_CLR) d->ipi &= ~v;
+    if (off == HV_AIC_CONFIG) d->config = v;
+    else if (off == HV_AIC_IPI_SEND) d->ipi |= v;
+    else if (off == HV_AIC_IPI_ACK) d->ipi &= ~v;
     else if (off == HV_AIC_IPI_MASK_SET) d->ipi_mask |= v;
     else if (off == HV_AIC_IPI_MASK_CLR) d->ipi_mask &= ~v;
     else if (off >= HV_AIC_TARGET_CPU && off < HV_AIC_TARGET_CPU + (uint64_t)d->nr_irqs * 4 && !(off & 3))
@@ -107,7 +126,8 @@ HvAic *hv_aic_create(HvMachine *m, uint64_t base_pa, uint32_t nr_irqs) {
     d->m = m;
     d->nr_irqs = nr_irqs;
     pthread_mutex_init(&d->mu, NULL);
-    memset(d->mask, 0xff, sizeof d->mask); /* everything masked at reset */
+    memset(d->mask, 0xff, sizeof d->mask); /* every interrupt masked at reset */
+    d->ipi_mask = 1;                        /* OTHER masked at reset, like the reference */
     hv_machine_add_mmio(m, base_pa, 0x8000, d, aic_read, aic_write, "aic");
     return d;
 }
