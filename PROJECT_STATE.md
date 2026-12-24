@@ -1,0 +1,75 @@
+# PhoneDuo — kondisi dan peta jalan
+
+Ringkasan hidup dari kondisi proyek dan keputusan teknis, supaya kerja berlanjut utuh lintas sesi dan
+pergantian model. Baca bersama `CLAUDE.md`. Perbarui saat ada perubahan nyata; jangan audit ulang dari nol.
+
+## Yang sudah berjalan (ada tes / bukti)
+- **Engine**: CPU ARM64 + guarded execution (GXF/SPRR), MMU, JIT (arm64→arm64, bukan TCG). Semua lulus
+  `make -C port/linux test`.
+- **Perangkat**: GICv3, PL011/PL031/PL061, PCIe/ECAM, xHCI (+ trackpad multitouch USB Apple), virtio-blk/
+  net/snd/balloon, **virtio-input (keyboard, mouse, dan touchscreen digitizer absolut)**, AES, GPU paravirtual
+  (`pvg_lite` + `pvg_metal`, Metal → hanya host macOS/iOS).
+- **Penyimpanan virtual**: virtio-blk + bdif, teruji.
+- **Boot Apple**: firmware virtual-iPhone yang ditandatangani Apple berjalan di engine sampai layanan restore,
+  lalu berhenti di `load_sep_os` (kernel panic karena tidak ada enclave). Belum ada yang tertulis ke disk.
+- **Aplikasi iOS** + kit: identitas iPhone, status tiap fitur, baca IPSW, minta tiket, kelola versi & iPhone
+  virtual. Belum pernah dijalankan di iPhone fisik.
+- CI hijau: Tests (arm64 + x86-64/qemu) dan Build iOS app.
+
+## Hasil riset Target C (Desember 2026, bersumber)
+Pertanyaan: bisakah SpringBoard iOS asli dijalankan, tanpa emulasi SEP penuh, dan sebagai aplikasi iPhone?
+
+- **alephsecurity/xnu-qemu-arm64** — XNU sumber terbuka yang ditambal + ramdisk minimal → **shell bash**
+  (iOS 12.1), **bukan** SpringBoard; tampilan hanya konsol teks (`xnu-ramfb`).
+  [Wiki](https://github.com/alephsecurity/xnu-qemu-arm64/wiki/Build-iOS-on-QEMU),
+  [whitepaper BlackHat EU-19](https://i.blackhat.com/eu-19/Wednesday/eu-19-Afek-Booting-The-iOS-Kernel-To-An-Interactive-Bash-Shell-On-QEMU-wp.pdf).
+- **eShard "Emulating an iPhone in QEMU" Part I/II** — iPhone 11, iOS 14, firmware asli. **SEP tidak
+  diemulasi**; mereka menstub/melewati SEP (mis. menambal `lockdownd` agar bisa pairing tanpa SEP) dan
+  melewati satu langkah migrasi data; **mencapai Home Screen, multitouch, jaringan, menjalankan aplikasi
+  nyata**. Klaim forum (sekunder): patch untuk tampilan **< 10 instruksi**, semuanya mengaktifkan jalur
+  **software rendering/framebuffer** alih-alih driver GPU.
+  [Part I](https://www.eshard.com/blog/emulating-ios-14-with-qemu),
+  [Part II](https://www.eshard.com/blog/emulating-ios-14-with-qemu-part2),
+  [pengumuman](https://x.com/eshard/status/1930302226666315927).
+- **TrungNguyen1909/qemu-t8030** dan fork **ChefKissInc/QEMUAppleSilicon** — jalur sebaliknya: firmware asli +
+  **emulasi SEP penuh** → SpringBoard (menurut komentar HN; sebagian belum dirilis).
+  [qemu-t8030](https://github.com/TrungNguyen1909/qemu-t8030),
+  [QEMUAppleSilicon](https://github.com/cutecatsandvirtualmachines/QEMUAppleSilicon).
+- **lgrachov/ios-qemu** — tidak bisa saya verifikasi isinya dari pencarian; perlu URL/README langsung.
+
+**Kesimpulan riset:** jalur ke SpringBoard yang **tidak** butuh SEP penuh memang ada dan terbukti (eShard):
+XNU sumber terbuka ditambal + userland iOS asli + **SEP distub** + **software rendering**. Ini membenarkan
+arah Target C dan prioritas "software rendering dulu".
+
+## Hambatan nyata untuk PhoneDuo (bukti + dampak)
+1. **Model mesin.** eShard/aleph/t8030 mengemulasi **SoC asli t8030 (iPhone 11)**: AIC, GPU AGX,
+   IOMobileFramebuffer, mailbox SEP asli, rantai boot Apple. PhoneDuo mengemulasi **papan virtual vmapple**
+   (GICv3, virtio, PVG) — mesin Virtualization.framework Apple. Userland iPhone asli (yang memuat SpringBoard)
+   dibuat untuk perangkat keras SoC asli, bukan papan virtual. **Dampak:** mencapai SpringBoard menuntut
+   PhoneDuo menumbuhkan **model mesin kelas t8030** yang baru — potongan kerja terbesar, bukan sekadar
+   melanjutkan vmapple.
+2. **Host = aplikasi iPhone.** Semua proyek rujukan berjalan sebagai QEMU-TCG di desktop (Linux/macOS/Windows)
+   dengan RAM/CPU besar. **Dampak:** keberhasilan di desktop tidak otomatis berarti bisa jadi aplikasi iPhone.
+   Keunggulan PhoneDuo: JIT arm64→arm64 (jauh lebih cepat dari TCG). Risiko: batas memori aplikasi iOS,
+   kebutuhan JIT (entitlement/StikDebug), dan performa stack grafis di perangkat — semuanya belum terbukti.
+3. **Legal/proteksi.** Menjalankan userland asli menuntut code-signing/AMFI dinonaktifkan di XNU **sumber
+   terbuka** yang kita bangun sendiri + IPSW milik pengguna. Komponen Apple tidak didistribusikan; mekanisme
+   pembobolan proteksi tidak ditulis sebagai resep (lihat `CLAUDE.md`).
+
+## Keputusan arah
+Lanjutkan Target C lewat pendekatan **eShard-style** (XNU sumber terbuka + userland asli + SEP stub +
+software rendering), dengan sasaran menumbuhkan model mesin kelas t8030 secara bertahap. **Software rendering
+lebih dulu, GPU belakangan.** Jangan menganggap SEP virtual penuh sebagai satu-satunya jalan.
+
+## Peta jalan bertahap
+1. **Scanout framebuffer linear → BGRA (host-readable), tanpa Metal.** Fondasi software rendering, bisa diuji
+   di Linux. ← sedang dikerjakan.
+2. Model mesin kelas t8030 (AIC, peta memori, rantai boot) — bertahap, besar.
+3. Membawa userland iOS asli milik pengguna + XNU sumber terbuka yang ditambal; SEP distub secukupnya.
+4. IOMobileFramebuffer (jalur software render) → sambungkan ke scanout langkah 1 → melihat piksel.
+5. Touchscreen (sudah ada perangkatnya) + keyboard ke lapisan input iOS.
+6. Lock Screen → SpringBoard; lalu akselerasi GPU.
+Setiap langkah: kode + tes nyata + laporan hasil/kendala/yang belum jalan.
+
+## Status komponen (ringkas)
+Lihat `docs/STATUS.md` dan `docs/ARCHITECTURE.md`. Rilis terakhir: `v0.1.0-beta.2`.

@@ -7,6 +7,7 @@
 
 #include "sysreg.h"
 #include "vmapple.h"
+#include "fb.h"
 
 DECLARE_PROGRAM(p_timer_irq);
 DECLARE_PROGRAM(p_uart);
@@ -601,6 +602,53 @@ static void test_virtio_touch(void) {
     check("lift BTN_TOUCH up", ev_type(buf, 2) << 16 | ev_val(buf, 2), (uint32_t)(HV_EV_KEY << 16));
 }
 
+/* The software-rendering scanout: a linear framebuffer in guest RAM read back as BGRA,
+   in the three formats a guest's software renderer is likely to use. */
+static void test_fb(void) {
+    uint64_t gpa = VMAPPLE_MEM + 0x3800000;
+    uint8_t *p = ram(gpa);
+    uint8_t out[64];
+    HvFb fb;
+    /* BGRA8888: pixel (x,y) = {x*10, x*10+1, x*10+2, 0x7f}, two rows of four. */
+    for (uint32_t y = 0; y < 2; y++)
+        for (uint32_t x = 0; x < 4; x++) {
+            uint8_t *px = p + (y * 4 + x) * 4;
+            px[0] = (uint8_t)(x * 10); px[1] = (uint8_t)(x * 10 + 1); px[2] = (uint8_t)(x * 10 + 2); px[3] = 0x7f;
+        }
+    hv_fb_config(&fb, &m, gpa, 4, 2, 0, HV_FB_BGRA8888);
+    check("fb bgra configured", fb.configured, 1);
+    check("fb bgra read ok", hv_fb_read_bgra(&fb, out, 4 * 4), 0);
+    check("fb bgra (2,1) B", out[(1 * 4 + 2) * 4 + 0], 20);
+    check("fb bgra (2,1) G", out[(1 * 4 + 2) * 4 + 1], 21);
+    check("fb bgra (2,1) R", out[(1 * 4 + 2) * 4 + 2], 22);
+    check("fb bgra alpha forced opaque", out[(1 * 4 + 2) * 4 + 3], 0xff);
+    /* XRGB8888: memory {B, G, R, unused} -> BGRA with opaque alpha. */
+    p[0] = 0x11; p[1] = 0x22; p[2] = 0x33; p[3] = 0x00;
+    hv_fb_config(&fb, &m, gpa, 4, 2, 0, HV_FB_XRGB8888);
+    check("fb xrgb read ok", hv_fb_read_bgra(&fb, out, 4 * 4), 0);
+    check("fb xrgb B", out[0], 0x11);
+    check("fb xrgb R", out[2], 0x33);
+    check("fb xrgb alpha", out[3], 0xff);
+    /* RGB565: pure red, pure blue, pure green expand to full 8-bit channels. */
+    p[0] = 0x00; p[1] = 0xf8; /* 0xf800 red, little-endian */
+    p[2] = 0x1f; p[3] = 0x00; /* 0x001f blue */
+    p[4] = 0xe0; p[5] = 0x07; /* 0x07e0 green */
+    hv_fb_config(&fb, &m, gpa, 3, 1, 0, HV_FB_RGB565);
+    check("fb 565 read ok", hv_fb_read_bgra(&fb, out, 3 * 4), 0);
+    check("fb 565 red -> R=255", out[0 * 4 + 2], 0xff);
+    check("fb 565 red -> B=0", out[0 * 4 + 0], 0x00);
+    check("fb 565 blue -> B=255", out[1 * 4 + 0], 0xff);
+    check("fb 565 green -> G=255", out[2 * 4 + 1], 0xff);
+    /* A framebuffer that runs off the end of RAM fails instead of reading past it. */
+    hv_fb_config(&fb, &m, VMAPPLE_MEM + RAM_SIZE - 8, 4, 2, 0, HV_FB_BGRA8888);
+    check("fb out-of-range read fails", (uint64_t)hv_fb_read_bgra(&fb, out, 16), (uint64_t)-1);
+    /* A zero-sized framebuffer is not configured and never reads. */
+    HvFb z;
+    hv_fb_config(&z, &m, gpa, 0, 2, 0, HV_FB_BGRA8888);
+    check("fb zero width not configured", z.configured, 0);
+    check("fb unconfigured read fails", (uint64_t)hv_fb_read_bgra(&z, out, 16), (uint64_t)-1);
+}
+
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     if (hv_machine_init(&m, 4 << 20) != 0) return 1;
@@ -635,6 +683,7 @@ int main(void) {
     test_virtio_net();
     test_virtio_balloon();
     test_virtio_touch();
+    test_fb();
     test_aes();
     /* MSI frame: valid type register, doorbell pends the INTID */
     check("msi type valid", rd32(VMAPPLE_GIC_MSI + 8) >> 31, 1);
